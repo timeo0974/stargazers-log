@@ -47,6 +47,23 @@ export const SND = {
   mt: 0, mi: 0,
   music() { if (!ready || !save.set.mus || A.state !== 'running') return; const t = A.currentTime; if (SND.mt < t) SND.mt = t + .1; while (SND.mt < t + .25) { const i = SND.mi++, w = SND.mt - t, bar = (i >> 4) % 4, ch = [[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]][bar], s = i & 15, v = [.5, 0, 0, .3, 0, 0, .36, 0, .42, 0, .22, 0, .34, 0, 0, .2][s]; if (s === 0 || s === 8) SND.play(pluck, .85, hz(ch[0] - 24), 0, w, mus); if (v && Math.random() < .86) SND.play(pluck, v, hz(ch[(i * 7 + (i >> 4)) % 3] + (s > 7 && Math.random() < .4 ? 12 : 0)), rand(-.35, .35), w, mus); if (s % 4 === 2) SND.play(clacks[3], .06, 1.5, .2, w, mus); SND.mt += .19; } },
 };
-/* ---------- retour tactile : vibreur Android, interrupteur système sur iPhone (iOS 17.4+) ---------- */
-let hT = 0, lab = null; const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-export function buzz(ms = 8, gap = 45) { if (!save.set.vib || G.manual) return; const n = performance.now(); if (n - hT < gap) return; hT = n; try { if (navigator.vibrate) navigator.vibrate(ms); else if (ios) { if (!lab) { lab = document.createElement('label'); lab.setAttribute('aria-hidden', 'true'); lab.style.cssText = 'position:fixed;left:-99px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none'; lab.innerHTML = '<input type="checkbox" switch tabindex="-1">'; lab.addEventListener('click', e => e.stopPropagation()); document.body.appendChild(lab); } lab.click(); } } catch { } }
+/* ---------- vibrations ----------
+   Android : navigator.vibrate, un motif par geste. iPhone : Safari n'a pas de vibreur ; seul l'interrupteur système fait « toc ».
+   Jusqu'à iOS 26.4 un script peut le basculer ; depuis iOS 26.5 il faut un vrai doigt dessus. D'où toc() : un interrupteur invisible posé sur chaque bouton. */
+const nav = navigator; export const ios = /iP(hone|ad|od)/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1); export const vibre = ios ? 'ios' : nav.vibrate && matchMedia('(pointer:coarse)').matches ? 'oui' : 'non';
+const MOTIF = { marteau: [30], pelle: [16], coup: [24, 20, 14], or: [12, 35, 26], boom: [55, 25, 32, 25, 16], fin: [90, 30, 60, 30, 130], achat: [16, 45, 16, 45, 48], niveau: [22, 40, 22, 40, 22, 40, 110], propre: [32, 45, 32, 45, 32, 45, 150], outil: [36, 60, 80], non: [12, 40, 12], saut: [10], pose: [22], tap: [12] };
+let hT = 0, until = 0, lab = null; const force = () => [0, .65, 1.4][save.set.vib] || 0; export const journal = [];
+function tic() { if (!lab) { lab = document.createElement('label'); lab.setAttribute('aria-hidden', 'true'); lab.style.cssText = 'position:fixed;left:-99px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none'; lab.innerHTML = '<input type="checkbox" switch tabindex="-1">'; lab.addEventListener('click', e => e.stopPropagation()); document.body.appendChild(lab); } lab.click(); }
+/** Petit choc bref, ignoré s'il en tombe trop ou pendant un grand motif. */
+export function buzz(ms = 8, gap = 45) { const k = force(), n = performance.now(); if (!k || n - hT < gap || n < until) return; hT = n; if (G.manual) { journal.push(ms); return; } try { if (ios) tic(); else nav.vibrate?.(Math.max(5, Math.round(ms * k))); } catch { } }
+/** Grand motif nommé : il passe avant les petits chocs. */
+export function vib(nom) { const k = force(), n = performance.now(), m = MOTIF[nom]; if (!k || !m) return; const d = m.reduce((a, b) => a + b, 0) * k; if (n < until && d < until - n) return; until = n + Math.min(260, d); hT = n; if (G.manual) { journal.push(nom); return; } try { if (ios) { let t = 0; m.forEach((v, i) => { if (!(i & 1)) setTimeout(tic, t); t += v; }); } else nav.vibrate?.(m.map((v, i) => i & 1 ? v : Math.round(v * k))); } catch { } }
+/* Le clic qui suit un toucher tombe parfois sur un autre interrupteur que celui du bouton. L'action part donc du relâchement du doigt ; le clic ne sert qu'à faire « toc ». */
+let att = null, passe = 0; const vas = () => { if (!att) return; const b = att; att = null; passe = performance.now(); b.onclick?.(); };
+if (ios) document.addEventListener('click', e => { if (att) setTimeout(vas, 0); else if (performance.now() - passe > 500) return; e.stopPropagation(); }, true);
+/** Sur iPhone, pose sur un bouton un interrupteur transparent : chaque vrai toucher fait « toc ». */
+export function toc(b) {
+  if (!ios) return b; const l = document.createElement('label'); l.className = 'toc'; l.setAttribute('aria-hidden', 'true'); l.innerHTML = '<input type="checkbox" switch tabindex="-1">'; let p = null; b.append(l);
+  b.addEventListener('pointerdown', e => { p = [e.clientX, e.clientY]; }); b.addEventListener('pointercancel', () => { p = null; }); b.addEventListener('pointerup', e => { if (p && b.onclick && Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 14) { att = b; setTimeout(vas, 80); } p = null; });
+  let dbl = false; l.addEventListener('click', e => { if (e.target === l) { dbl = true; setTimeout(() => { dbl = false; }); } }); l.firstChild.addEventListener('click', e => { if (dbl) e.stopPropagation(); }); return b; // sans doigt (lecteur d'écran), un clic sur l'étiquette en donne deux : le second ne compte pas
+}

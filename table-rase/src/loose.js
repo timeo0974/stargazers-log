@@ -1,7 +1,7 @@
 // Les briques en l'air : elles rebondissent sur le relief, puis filent dans la poche du joueur.
-import { G, rand, lerp } from './state.js';
+import { G, rand, lerp, on } from './state.js';
 import { g, BH, TYPES, under } from './grid.js';
-import { loose as R, colorOf, LCAP, eye, cam } from './gfx.js';
+import { loose as R, colorAt, LCAP, eye, cam } from './gfx.js';
 import { SND } from './audio.js';
 const N = 2600, F = () => new Float32Array(N);
 export const L = { n: 0, x: F(), y: F(), z: F(), vx: F(), vy: F(), vz: F(), qx: F(), qy: F(), qz: F(), qw: F(), wx: F(), wy: F(), wz: F(), t: F(), life: F(), sx: F(), sy: F(), sz: F(), a: F(), b: F(), mode: new Uint8Array(N), ty: new Uint8Array(N), kind: new Uint8Array(N), id: new Int32Array(N), ref: new Array(N) };
@@ -10,11 +10,13 @@ export const target = { x: 0, y: 0, z: 0, hit: null };
 /** mode : 0 libre, 1 vole vers le compteur, 2 aspirée vers ref, 3 prise dans une tornade (ref). */
 export function launch(i, x, y, z, vx, vy, vz, spin = 8, life = .7, mode = 0, ref = null) {
   const t = g.ty[i]; if (L.n >= N || cnt[t] >= LCAP) { target.hit?.(1, x, y, z, true); return false; } cnt[t]++; const k = L.n++;
-  L.x[k] = x; L.y[k] = y; L.z[k] = z; L.vx[k] = vx; L.vy[k] = vy; L.vz[k] = vz; L.qx[k] = L.qy[k] = L.qz[k] = 0; L.qw[k] = 1; L.wx[k] = rand(-spin, spin); L.wy[k] = rand(-spin, spin); L.wz[k] = rand(-spin, spin); L.t[k] = 0; L.life[k] = life; L.mode[k] = mode; L.ty[k] = t; L.kind[k] = g.kind[i]; L.id[k] = i; L.ref[k] = ref; L.a[k] = rand(6.283); L.b[k] = rand(); if (mode === 1) fly(k); else if (mode === 3) { L.sy[k] = 0; L.sz[k] = y; } return true;
+  L.x[k] = x; L.y[k] = y; L.z[k] = z; L.vx[k] = vx; L.vy[k] = vy; L.vz[k] = vz; L.qx[k] = L.qy[k] = L.qz[k] = 0; L.qw[k] = 1; L.wx[k] = rand(-spin, spin); L.wy[k] = rand(-spin, spin); L.wz[k] = rand(-spin, spin); L.t[k] = 0; L.life[k] = life; L.mode[k] = mode; L.ty[k] = t; L.kind[k] = g.kind[i]; L.id[k] = g.col[i]; L.ref[k] = ref; L.a[k] = rand(6.283); L.b[k] = rand(); if (mode === 1) fly(k); else if (mode === 3) { L.sy[k] = 0; L.sz[k] = y; } return true;
 }
 const fly = k => { L.mode[k] = 1; L.sx[k] = L.x[k]; L.sy[k] = L.y[k]; L.sz[k] = L.z[k]; L.t[k] = 0; L.life[k] = rand(.42, .66); L.vx[k] = rand(-1, 1); L.vy[k] = rand(.6, 1.3); };
 const kill = k => { cnt[L.ty[k]]--; const l = --L.n; if (k !== l) for (const q of KEYS) L[q][k] = L[q][l]; L.ref[l] = null; };
 export function releaseRef(r, f) { for (let k = 0; k < L.n; k++) if (L.ref[k] === r) { L.ref[k] = null; L.mode[k] = 0; L.t[k] = 0; L.life[k] = rand(.25, .8); f?.(k); } }
+/** La fenêtre glisse : les briques en l'air restent où elles sont dans le monde. (En mode 3, sz est une hauteur.) */
+on('shift', d => { for (let k = 0; k < L.n; k++) { L.x[k] -= d.x; L.z[k] -= d.z; if (L.mode[k] === 1) { L.sx[k] -= d.x; L.sz[k] -= d.z; } } target.x -= d.x; target.z -= d.z; });
 export function clearLoose() { L.n = 0; cnt.fill(0); L.ref.fill(null); }
 export function updLoose(dt) {
   const { W, D } = g, W2 = W / 2, D2 = D / 2; let knocks = 0, kx = 0, kz = 0, kv = 0;
@@ -35,5 +37,5 @@ export function updLoose(dt) {
     const wx = L.wx[k], wy = L.wy[k], wz = L.wz[k]; if (wx || wy || wz) { const h = dt * .5; let a = L.qx[k], b = L.qy[k], c = L.qz[k], d = L.qw[k]; const na = a + (wx * d + wy * c - wz * b) * h, nb = b + (wy * d + wz * a - wx * c) * h, nc = c + (wz * d + wx * b - wy * a) * h, nd = d - (wx * a + wy * b + wz * c) * h, l = 1 / Math.sqrt(na * na + nb * nb + nc * nc + nd * nd); L.qx[k] = na * l; L.qy[k] = nb * l; L.qz[k] = nc * l; L.qw[k] = nd * l; }
   }
   if (knocks) SND.rattle(knocks, kv, kx, kz);
-  R.begin(); for (let k = 0; k < L.n; k++) { let s = 1; if (L.mode[k] === 1) { const q = L.t[k] / L.life[k]; s = cam.fp > .5 ? (q < .12 ? 1 + q : lerp(1.1, .12, Math.min(1, (q - .12) / .8))) : q < .15 ? 1 + q * 1.4 : lerp(1.2, .3, (q - .15) / .85); } else if (L.mode[k] === 2) { const r = L.ref[k]; if (r) { const d = Math.hypot(r.x - L.x[k], r.y - L.y[k], r.z - L.z[k]); s = Math.min(1, .25 + d / (r.eat * 4)); } } if (cam.fp > .5) { const e = Math.hypot(L.x[k] - eye.x, L.y[k] - eye.y, L.z[k] - eye.z); if (e < 8.5) s *= Math.max(.05, Math.min(1, (e - .6) / 7.9)); } const i = L.id[k]; R.put(L.ty[k], L.x[k], L.y[k], L.z[k], s, L.qx[k], L.qy[k], L.qz[k], L.qw[k], colorOf(i), L.kind[k]); } R.end();
+  R.begin(); for (let k = 0; k < L.n; k++) { let s = 1; if (L.mode[k] === 1) { const q = L.t[k] / L.life[k]; s = cam.fp > .5 ? (q < .12 ? 1 + q : lerp(1.1, .12, Math.min(1, (q - .12) / .8))) : q < .15 ? 1 + q * 1.4 : lerp(1.2, .3, (q - .15) / .85); } else if (L.mode[k] === 2) { const r = L.ref[k]; if (r) { const d = Math.hypot(r.x - L.x[k], r.y - L.y[k], r.z - L.z[k]); s = Math.min(1, .25 + d / (r.eat * 4)); } } if (cam.fp > .5) { const e = Math.hypot(L.x[k] - eye.x, L.y[k] - eye.y, L.z[k] - eye.z); if (e < 8.5) s *= Math.max(.05, Math.min(1, (e - .6) / 7.9)); } R.put(L.ty[k], L.x[k], L.y[k], L.z[k], s, L.qx[k], L.qy[k], L.qz[k], L.qw[k], colorAt(L.id[k]), L.kind[k]); } R.end();
 }

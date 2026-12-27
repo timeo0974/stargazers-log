@@ -6,17 +6,24 @@ export const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imu
 export const num = v => Math.floor(v).toLocaleString('fr-FR').replace(/\u202f/g, ' ');
 const L = {}; export const on = (e, f) => { (L[e] ||= []).push(f); }, emit = (e, a) => { for (const f of L[e] || []) f(a); };
 
-/* ---------- actions différées, en temps de jeu ---------- */
-const Q = []; export const later = (s, f) => { Q.push({ t: G.t + s, f }); };
-export const runLater = () => { for (let i = Q.length - 1; i >= 0; i--) if (Q[i].t <= G.t) { const q = Q[i]; Q[i] = Q[Q.length - 1]; Q.pop(); q.f(); } };
-export const clearLater = () => { Q.length = 0; };
+/** Très grands nombres en court : 12 400, 1,24 M, 3,1 Md. */
+export const court = v => { const f = (k, u, d) => (Math.floor(v / k * 10 ** d) / 10 ** d).toLocaleString('fr-FR') + ' ' + u; return v < 1e4 ? num(v) : v < 1e6 ? f(1e3, 'k', v < 1e5 ? 1 : 0) : v < 1e9 ? f(1e6, 'M', v < 1e7 ? 2 : v < 1e8 ? 1 : 0) : f(1e9, 'Md', v < 1e10 ? 2 : 1); };
 
-/* ---------- sauvegarde ---------- */
-const KEY = 'tablerase.v1', DEF = () => ({ v: 1, coins: 0, total: 0, tools: { main: [0, 0] }, robots: 0, robotV: 0, cur: 'main', world: 0, worlds: {}, inf: 0, best: 0, seen: {}, set: { sfx: .9, mus: .5, vib: true, shake: 1, look: 1 } });
-export let save = DEF(); let mem = false;
-export function load() { try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s?.v === 1) { const d = DEF(); save = { ...d, ...s, set: { ...d.set, ...s.set } }; } } catch { mem = true; } }
-export function store() { if (mem) return; try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { mem = true; } }
-export function wipe() { const set = save.set; save = DEF(); save.set = set; store(); }
+/* ---------- actions différées, en temps de jeu ---------- */
+/** x, z : lieu de l'action. Il suit la fenêtre quand elle glisse, et f le reçoit à jour. */
+const Q = []; export const later = (s, f, x = 0, z = 0) => { Q.push({ t: G.t + s, f, x, z }); };
+export const runLater = () => { for (let i = Q.length - 1; i >= 0; i--) if (Q[i].t <= G.t) { const q = Q[i]; Q[i] = Q[Q.length - 1]; Q.pop(); q.f(q.x, q.z); } };
+export const clearLater = () => { Q.length = 0; }; on('shift', d => { for (const q of Q) { q.x -= d.x; q.z -= d.z; } });
+
+/* ---------- sauvegarde : l'essentiel d'un côté, une petite clé par parcelle entamée de l'autre ---------- */
+const KEY = 'tablerase.v2', PK = KEY + '.p.', DEF = () => ({ v: 2, coins: 0, total: 0, n: 0, tools: { main: [0, 0] }, evo: {}, eq: {}, rob: [0, 0, 0], sk: {}, album: {}, parc: 0, pos: null, best: 0, t: 0, cur: 'main', seen: {}, set: { sfx: .9, mus: .5, vib: 2, shake: 1, look: 1 } });
+export let save = DEF(); let mem = false; /** Parcelles entamées : adresse → « briques restantes:bits », ou « 0 » quand elle est vide. */ export const parts = new Map(); const todo = new Set();
+export function load() {
+  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'), d = DEF(); if (s?.v === 2) save = { ...d, ...s, set: { ...d.set, ...s.set } }; else { const o = JSON.parse(localStorage.getItem('tablerase.v1') || 'null'); if (o?.set) { save.set = { ...d.set, ...o.set, vib: o.set.vib === false ? 0 : 2 }; if (o.total) save.seen.v1 = 1; } } for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(PK)) parts.set(k.slice(PK.length), localStorage.getItem(k)); } } catch { mem = true; }
+}
+export const setPart = (k, v) => { parts.set(k, v); todo.add(k); };
+export function store() { if (mem) return; try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { mem = true; return; } try { for (const k of todo) { localStorage.setItem(PK + k, parts.get(k)); todo.delete(k); } } catch { } } // mémoire pleine : la progression passe d'abord, les parcelles ensuite
+export function wipe() { const set = save.set; save = DEF(); save.set = set; if (!mem) try { for (const k of parts.keys()) localStorage.removeItem(PK + k); } catch { } parts.clear(); todo.clear(); store(); }
 /** Tableau de bits compact pour retenir les briques déjà enlevées. */
 export const pack = (n, f) => { const b = new Uint8Array(Math.ceil(n / 8)); for (let i = 0; i < n; i++) if (f(i)) b[i >> 3] |= 1 << (i & 7); let s = ''; for (const v of b) s += String.fromCharCode(v); return btoa(s); };
 export const unpack = s => { const r = atob(s), b = new Uint8Array(r.length); for (let i = 0; i < r.length; i++) b[i] = r.charCodeAt(i); return i => b[i >> 3] >> (i & 7) & 1; };

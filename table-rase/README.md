@@ -1,6 +1,6 @@
 # Table rase
 
-Un jeu à la première personne. Tu es un petit personnage dans un monde entièrement couvert de briques à tenons. Fais-les toutes disparaître, et un dessin caché apparaît dessous.
+Un jeu à la première personne. Tu es un petit personnage dans un monde sans bord, entièrement couvert de briques à tenons : environ 1 309 milliards. Fais-les disparaître. Chaque parcelle vidée dévoile un dessin.
 Jeu 3D pour téléphone (portrait ou paysage) et PC, en un seul fichier : **`TABLE-RASE.html`**. Il marche hors ligne.
 
 ## Jouer
@@ -18,30 +18,47 @@ Jeu 3D pour téléphone (portrait ou paysage) et PC, en un seul fichier : **`TAB
 
 Si la page interdit de capturer la souris, le clic gauche casse sous le curseur et le clic droit glissé tourne la tête.
 
-Chaque brique rapporte un tenon, plus si tu enchaînes. Les tenons achètent, dans l'ordre : la main (offerte), la pelle, le marteau, l'aspirateur, la bille géante, la dynamite, la tornade, le trou noir. Chaque outil a deux améliorations. Jusqu'à cinq robots ramassent tout seuls.
+Chaque brique rapporte un tenon, plus si tu enchaînes. Les tenons achètent :
 
-Briques spéciales : dorée (25 tenons), noire à points orange (explose), arc-en-ciel (emporte toute une couleur), acier et roche (il faut le marteau ou plus fort).
+- **huit outils**, dans l'ordre : la main (offerte), la pelle, le marteau, l'aspirateur, la bille géante, la dynamite, la tornade, le trou noir ;
+- pour chaque outil, **deux améliorations** et **une évolution** qui change sa façon de casser ;
+- **l'équipement** du personnage : baskets, ressorts, gants longs, sac, chrono, détecteur d'or ;
+- **les robots** : nombre, moteurs, pinces.
 
-Six mondes, puis des mondes sans fin tirés au sort. La progression est gardée dans le navigateur.
+Les briques cassées font monter de **niveau** : +2 % de tenons et un point pour l'**arbre de compétences** (quatre branches de six : Force, Butin, Corps, Chaos).
+L'**album** garde les treize dessins ; chacun rapporte 4 % de tenons pour toujours.
+
+Briques spéciales : dorée (20 tenons), noire à points orange (explose), arc-en-ciel (emporte toute une couleur), acier et roche (il faut le marteau, plus fort, ou la compétence Casse-dur).
+
+### Le monde
+
+24 576 × 24 576 parcelles de 48 × 32 tenons, refermé sur lui-même, en huit décors. Rien n'est stocké : une parcelle est recalculée depuis son adresse, toujours pareille. Seules les 5 × 5 parcelles autour du joueur existent en détail ; au-delà, des blocs simplifiés jusqu'à l'horizon. Les briques déjà enlevées sont gardées dans le navigateur, parcelle par parcelle.
+Le total affiché vient d'une moyenne mesurée (2 168 briques par parcelle, sur 21 333 tirées au hasard, ± 10) : c'est une estimation, pas un compte.
+
+### Vibrations
+
+Android : `navigator.vibrate`. iPhone : Safari n'a pas cette fonction ; un interrupteur invisible (`<input type="checkbox" switch>`) posé sur l'écran et les boutons fait « toc » quand un doigt le touche. Depuis iOS 26.5, un script ne peut plus le déclencher seul : il ne reste que les touchers brefs. PC : rien.
 
 ## Construire et tester
 
 ```
 npm install
-node build.mjs                          # écrit TABLE-RASE.html
-node tests/bot.mjs 0 6                  # un robot joue du monde 1 au monde 7
-node tests/tactile.mjs p                # vrais événements tactiles (p portrait, l paysage)
-node tests/pc.mjs                       # souris et clavier, avec et sans capture
-node tests/marche.mjs 0 1 2 3           # marcheur fou : jamais hors du monde ni dans une brique
-node tests/hud.mjs                      # interface sur plusieurs écrans, chevauchements
-node tests/ameliorations.mjs main pelle # effet mesuré de chaque amélioration
-node tests/appui.mjs                    # rien ne reste suspendu en l'air
-node tests/live.mjs                     # boucle réelle, bac à sable et CSP stricte
-node tests/divers.mjs son               # niveaux sonores (q : qualités, few : dernières briques)
+node build.mjs                              # écrit TABLE-RASE.html
+node tests/bot.mjs 20                       # un robot joue 20 minutes et achète : rythme de l'économie
+node tests/monde.mjs glisse                 # la fenêtre glisse sans erreur (aussi : couture, memoire, appui, total)
+node tests/competences.mjs force            # effet mesuré de chaque compétence (butin, corps, chaos)
+node tests/ameliorations.mjs main pelle     # effet mesuré de chaque amélioration et évolution (aussi : eq, rob)
+node tests/vibre.mjs                        # vibrations : Android, iPhone imité, réglage « Non »
+node tests/tactile.mjs p                    # vrais événements tactiles (p portrait, l paysage)
+node tests/pc.mjs                           # souris et clavier, avec et sans capture
+node tests/marche.mjs                       # marcheur fou : jamais hors du monde ni dans une brique
+node tests/hud.mjs                          # interface sur plusieurs écrans, chevauchements
+node tests/live.mjs                         # boucle réelle, bac à sable et CSP stricte
+node tests/divers.mjs q ville               # poids d'affichage (few : dernières briques, son : niveaux sonores)
 ```
 
 Les tests utilisent le Chromium et le Playwright de la machine (`/opt/pw-browsers`).
 
 ## Dans `src/`
 
-`grid.js` grille, appuis, recherche ; `worlds.js` mondes sculptés puis découpés en briques ; `drawings.js` dessins cachés ; `gfx.js` rendu, ombres, ciel, caméra ; `player.js` marche, saut, chutes ; `hands.js` mains et outils tenus ; `loose.js` briques en l'air ; `tools.js` outils, économie, robots ; `models.js` outils en 3D ; `audio.js` sons et musique ; `ui.js` interface ; `main.js` boucle, doigts, sauvegarde.
+`worlds.js` parcelles et décors ; `objets.js` sculptures et silhouettes ; `monde.js` fenêtre glissante, horizon, mémoire des parcelles ; `grid.js` grille, appuis, recherche ; `loin.js` rendu de l'horizon ; `gfx.js` rendu, ombres, ciel, caméra ; `drawings.js` dessins ; `progres.js` prix, équipement, robots, niveaux, arbre ; `tools.js` outils et leurs effets ; `player.js` marche, sauts, vol plané ; `hands.js` mains ; `loose.js` briques en l'air ; `models.js` outils en 3D ; `audio.js` sons, musique, vibrations ; `ui.js` écran de jeu ; `menu.js` atelier, arbre, album, réglages ; `state.js` sauvegarde ; `main.js` boucle et commandes.

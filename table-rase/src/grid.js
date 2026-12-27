@@ -1,29 +1,44 @@
-// Le monde : des briques à tenons posées sur une grille. Une brique est cachée, visible, ou partie.
-import { rng } from './state.js';
+// La fenêtre chargée autour du joueur : des briques à tenons sur une grille. Une brique est cachée, visible, ou partie.
+// Le monde est bien plus grand : la fenêtre glisse de parcelle en parcelle, et toutes les positions restent comptées depuis son centre.
 export const BH = 1.2; // hauteur d'une brique, en tenons
 export const TYPES = [[1, 1], [1, 2], [2, 1], [2, 2], [2, 3], [3, 2], [2, 4], [4, 2], [1, 4], [4, 1]];
-const BIG = [6, 7, 4, 5, 3, 8, 9, 1, 2, 0], BIGZ = [6, 4, 8, 7, 5, 3, 9, 1, 2, 0], BIGX = [7, 5, 9, 6, 4, 3, 8, 2, 1, 0];
 export const K = { N: 0, OR: 1, BOMBE: 2, PRISME: 3, DUR: 4 };
-/** g : le monde chargé. st : 0 cachée, 1 visible, 2 partie. */
-export const g = { W: 0, D: 0, H: 0, n: 0, left: 0, occ: null, top: null, x: null, z: null, y: null, ty: null, col: null, kind: null, st: null, vis: 0, dirty: true, pal: [], onShow: null, onHide: null, onBare: null };
+/** g : la fenêtre. n : nombre de places pour des briques. st : 0 cachée, 1 visible, 2 partie. S : les emplacements de parcelles, de CAP briques chacun. ax, az : décalage entre fenêtre et monde. */
+export const g = { W: 0, D: 0, H: 0, n: 0, CAP: 0, S: [], nx: 1, nz: 1, pw: 0, pd: 0, occ: null, top: null, x: null, z: null, y: null, ty: null, col: null, kind: null, st: null, dirty: true, pal: [], onShow: null, onHide: null, onBare: null, onTake: null };
+let stamp = null, gnd = null, ep = 0, side = null, bd = null; const mark = { a: null, e: 0 };
 
-export function build(V, o) {
-  const { W, D, H, v } = V, R = rng(o.seed || 1), occ = new Int32Array(W * D * H), max = v.reduce((a, c) => a + (c ? 1 : 0), 0);
-  const X = new Int16Array(max), Y = new Int16Array(max), Z = new Int16Array(max), T = new Uint8Array(max), C = new Uint8Array(max), KD = new Uint8Array(max); let n = 0;
-  const fits = (x, y, z, w, d, c) => { if (x + w > W || z + d > D) return false; for (let b = 0; b < d; b++) for (let a = 0; a < w; a++) { const i = x + a + W * (z + b + D * y); if (v[i] !== c || occ[i]) return false; } return true; };
-  for (let y = 0; y < H; y++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
-    const i = x + W * (z + D * y), c = v[i]; if (!c || occ[i]) continue;
-    const L = R() < .22 ? BIG : y & 1 ? BIGX : BIGZ, sk = R() < .3 ? 1 + (R() * 5 | 0) : 0; let t = 0;
-    for (let k = sk; k < L.length; k++) if (fits(x, y, z, TYPES[L[k]][0], TYPES[L[k]][1], c)) { t = L[k]; break; }
-    const [w, d] = TYPES[t]; X[n] = x; Y[n] = y; Z[n] = z; T[n] = t; C[n] = c - 1; n++; for (let b = 0; b < d; b++) for (let a = 0; a < w; a++) occ[x + a + W * (z + b + D * y)] = n;
-  }
-  Object.assign(g, { W, D, H, n, left: n, occ, x: X.slice(0, n), y: Y.slice(0, n), z: Z.slice(0, n), ty: T.slice(0, n), col: C.slice(0, n), kind: KD.slice(0, n), st: new Uint8Array(n), top: new Int16Array(W * D), pal: o.pal, dirty: true });
-  for (let i = 0; i < n; i++) { const r = R(); if (o.pal[g.col[i]].dur) g.kind[i] = K.DUR; else if (r < (o.or ?? .008)) g.kind[i] = K.OR; else if (r < (o.or ?? .008) + (o.bombe ?? 0)) g.kind[i] = K.BOMBE; else if (r > 1 - (o.prisme ?? 0) && g.ty[i] > 2) g.kind[i] = K.PRISME; }
-  if (o.gone) for (let i = 0; i < n; i++) if (o.gone(i)) { g.st[i] = 2; g.left--; each(i, j => { occ[j] = 0; }); }
-  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) { let y = H; while (y > 0 && !occ[x + W * (z + D * (y - 1))]) y--; g.top[x + W * z] = y; }
-  for (let i = 0; i < n; i++) if (g.st[i] !== 2) g.st[i] = exposed(i) ? 1 : 0;
+/** Réserve une fenêtre de nx × nz parcelles de pw × pd tenons, hautes de H couches. */
+export function alloc(nx, nz, pw, pd, H, CAP, pal) {
+  const W = nx * pw, D = nz * pd, N = nx * nz * CAP, A = T => new T(N); Object.assign(g, { W, D, H, nx, nz, pw, pd, CAP, n: N, pal, occ: new Int32Array(W * D * H), top: new Uint8Array(W * D), x: A(Int16Array), y: A(Uint8Array), z: A(Int16Array), ty: A(Uint8Array), col: A(Uint8Array), kind: A(Uint8Array), st: A(Uint8Array).fill(2), dirty: true, S: Array.from({ length: nx * nz }, (_, s) => ({ s, p: null, ix: 0, iz: 0, left: 0, n: 0, mod: false })) });
+  stamp = A(Int32Array); gnd = A(Int32Array); side = A(Uint8Array); bd = A(Uint8Array); mark.a = A(Int32Array); mark.e = ep = 0; sup.length = 0;
 }
-const each = (i, f) => { const [w, d] = TYPES[g.ty[i]], b = g.W * g.D * g.y[i]; for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) f(g.x[i] + p + g.W * (g.z[i] + q) + b); };
+export const slotOf = i => g.S[i / g.CAP | 0];
+/** Installe la parcelle p (voir tile) dans l'emplacement s, en ix, iz de la fenêtre. gone(k) : la k-ième brique est déjà partie. */
+export function install(s, p, ix, iz, gone) {
+  const o = s.s * g.CAP, n = Math.min(p.n, g.CAP), dx = ix * g.pw, dz = iz * g.pd; Object.assign(s, { p, ix, iz, n, left: n, mod: !!gone });
+  for (const [k, a] of [['y', g.y], ['ty', g.ty], ['col', g.col], ['kind', g.kind], ['st', g.st]]) a.set(n < p.n ? p[k].subarray(0, n) : p[k], o); side.set(p.side.subarray(0, n), o); bd.set(p.bord.subarray(0, n), o); g.st.fill(2, o + n, o + g.CAP); s.hi = 0; for (let k = 0; k < n; k++) { g.x[o + k] = p.x[k] + dx; g.z[o + k] = p.z[k] + dz; stamp[o + k] = gnd[o + k] = mark.a[o + k] = 0; if (p.y[k] >= s.hi) s.hi = p.y[k] + 1; }
+  if (gone) for (let k = 0; k < n; k++) if (gone(k)) { g.st[o + k] = 2; s.left--; }
+}
+/** Écrit les briques d'une parcelle dans la grille. */
+function write(s) {
+  const { W, D, occ, top, CAP, st } = g, A = W * D;
+  for (let i = s.s * CAP, e = i + s.n; i < e; i++) { if (st[i] === 2) continue; const [w, d] = TYPES[g.ty[i]], y = g.y[i], b = g.x[i] + W * g.z[i]; for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) { const c = b + p + W * q; occ[c + A * y] = i + 1; if (top[c] <= y) top[c] = y + 1; } }
+}
+/** Fait glisser la fenêtre de dx, dz tenons (un nombre entier de parcelles) : la grille est décalée d'un bloc, les parcelles gardées suivent. */
+export function slide(dx, dz) {
+  const { W, occ, top, CAP } = g, off = dx + W * dz; if (off > 0) { occ.copyWithin(0, off); top.copyWithin(0, off); } else { occ.copyWithin(-off, 0); top.copyWithin(-off, 0); }
+  for (const s of g.S) if (s.p) { const o = s.s * CAP; for (let k = o; k < o + s.n; k++) { g.x[k] -= dx; g.z[k] -= dz; } s.ix -= dx / g.pw; s.iz -= dz / g.pd; }
+}
+/** Pose dans la grille les parcelles qui viennent d'être installées, puis refait la visibilité là où elles touchent les autres. */
+export function settle(fresh) {
+  const { W, D, H, occ, top, pw, pd, CAP, st } = g, A = W * D;
+  for (const s of fresh) { const x = s.ix * pw, z = s.iz * pd; for (let q = 0; q < pd; q++) { const c = x + W * (z + q); top.fill(0, c, c + pw); for (let y = 0; y < H; y++) occ.fill(0, c + A * y, c + A * y + pw); } }
+  for (const s of fresh) write(s);
+  for (const s of g.S) if (s.p) { const f = fresh.includes(s); if (!f && !fresh.some(q => Math.abs(q.ix - s.ix) + Math.abs(q.iz - s.iz) === 1)) continue; const all = f && s.mod; for (let i = s.s * CAP, e = i + s.n; i < e; i++) { if (st[i] === 2 || !(all || bd[i])) continue; const v = exposed(i) ? 1 : 0; if (f) st[i] = v; else if (st[i] !== v) { st[i] = v; if (v) g.onShow?.(i); else g.onHide?.(i); } } }
+  g.dirty = true;
+}
+/** Joue f sur chaque brique visible. */
+export const eachVisible = f => { for (const s of g.S) if (s.p) for (let i = s.s * g.CAP, e = i + s.n; i < e; i++) if (g.st[i] === 1) f(i); };
 function exposed(i) {
   const [w, d] = TYPES[g.ty[i]], { W, D, H, occ } = g, x = g.x[i], y = g.y[i], z = g.z[i], b = W * D * y, A = W * D;
   for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) { if (y + 1 >= H || !occ[x + p + W * (z + q) + b + A]) return true; if (y > 0 && !occ[x + p + W * (z + q) + b - A]) return true; }
@@ -36,16 +51,12 @@ export const topAt = (x, z) => { x = Math.floor(x + g.W / 2); z = Math.floor(z +
 export const inside = (x, z) => Math.abs(x) <= g.W / 2 && Math.abs(z) <= g.D / 2;
 
 /* ---------- retirer une brique ---------- */
-const sup = []; let stamp = null, gnd = null, ep = 0, side = null;
-/** Repart à zéro et repère les pièces accrochées par le côté (pétales, palmes, ailes) : elles tiendront par là. */
-export function resetSupport() { sup.length = 0; stamp = new Int32Array(g.n); gnd = new Int32Array(g.n); ep = 0; const fl = new Uint8Array(g.n); side = new Uint8Array(g.n); for (let i = 0; i < g.n; i++) if (g.st[i] !== 2) sup.push(i); support(L => { for (const i of L) fl[i] = 1; }); side = fl; }
-/** Au départ, ce qui flotte vraiment (sans même un appui de côté) tombera à la première vérification. */
-export const checkAll = () => { for (let i = 0; i < g.n; i++) if (side[i] && g.st[i] !== 2) sup.push(i); };
+const sup = [];
 /** Voisines de côté d'une brique. */
 function rim(i, f) { const [w, d] = TYPES[g.ty[i]], { W, D, occ } = g, x = g.x[i], z = g.z[i], b = W * D * g.y[i]; for (let p = 0; p < w; p++) { if (z > 0) f(occ[x + p + W * (z - 1) + b]); if (z + d < D) f(occ[x + p + W * (z + d) + b]); } for (let q = 0; q < d; q++) { if (x > 0) f(occ[x - 1 + W * (z + q) + b]); if (x + w < W) f(occ[x + w + W * (z + q) + b]); } }
 /** Sort une brique de la grille, dévoile ses voisines et note celles qui perdent leur appui. */
 export function take(i) {
-  const [w, d] = TYPES[g.ty[i]], { W, D, H, occ, top, st } = g, x = g.x[i], y = g.y[i], z = g.z[i], A = W * D, b = A * y; if (st[i] === 1) g.onHide?.(i); st[i] = 2; g.left--; g.dirty = true;
+  const [w, d] = TYPES[g.ty[i]], { W, D, H, occ, top, st } = g, x = g.x[i], y = g.y[i], z = g.z[i], A = W * D, b = A * y; if (st[i] === 1) g.onHide?.(i); st[i] = 2; g.dirty = true; { const s = slotOf(i); s.left--; s.mod = true; g.onTake?.(i, s); }
   const see = j => { if (j && st[j - 1] === 0) { st[j - 1] = 1; g.onShow?.(j - 1); } };
   for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) {
     const c = x + p + W * (z + q); occ[c + b] = 0;
@@ -55,7 +66,7 @@ export function take(i) {
   rim(i, j => { see(j); if (j && side[j - 1]) sup.push(j - 1); });
 }
 /** Cherche les groupes qui ne tiennent plus à rien et les passe à fall(liste). */
-const stack = [], seen = [];
+const stack = [], seen = [], edge = i => { const [w, d] = TYPES[g.ty[i]]; return g.x[i] === 0 || g.z[i] === 0 || g.x[i] + w >= g.W || g.z[i] + d >= g.D; }; // au bord de la fenêtre, on suppose que ça tient
 export function support(fall) {
   if (!sup.length) return; ep++; const { W, D, H, occ, st } = g, A = W * D;
   while (sup.length) {
@@ -64,7 +75,7 @@ export function support(fall) {
       const i = stack.pop(); seen.push(i); const y = g.y[i]; if (y === 0 || gnd[i] === ep) { ok = true; break; } const [w, d] = TYPES[g.ty[i]], b = g.x[i] + W * g.z[i] + A * y;
       if (y + 1 < H) for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) { const j = occ[b + p + W * q + A] - 1; if (j >= 0 && stamp[j] !== ep) { stamp[j] = ep; stack.push(j); } }
       for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) { const j = occ[b + p + W * q - A] - 1; if (j >= 0) { if (gnd[j] === ep) ok = true; if (stamp[j] !== ep) { stamp[j] = ep; stack.push(j); } } }
-      if (!ok && side[i]) rim(i, j => { if (j--) { if (gnd[j] === ep) ok = true; if (stamp[j] !== ep) { stamp[j] = ep; stack.push(j); } } });
+      if (!ok && side[i] && edge(i)) ok = true; else if (!ok && side[i]) rim(i, j => { if (j--) { if (gnd[j] === ep) ok = true; if (stamp[j] !== ep) { stamp[j] = ep; stack.push(j); } } });
       if (ok) break;
     }
     if (ok) { for (const i of seen) gnd[i] = ep; for (const i of stack) gnd[i] = ep; } else fall(seen.slice());
@@ -72,7 +83,6 @@ export function support(fall) {
 }
 
 /* ---------- parcours ---------- */
-const mark = { a: null, e: 0 }; export const newMark = () => { mark.a = new Int32Array(g.n); mark.e = 0; };
 /** Briques du dessus dans un disque, sur « depth » couches. */
 export function disc(px, pz, r, depth, f) {
   const { W, D, occ, top } = g, ox = px + W / 2, oz = pz + D / 2, A = W * D; mark.e++;
@@ -104,5 +114,8 @@ export function stand(x, z, y, r, h, step) {
   for (let b = z0; b <= z1; b++) for (let a = x0; a <= x1; a++) { const q = a + W * b; let k = c; while (k > 0 && !occ[q + A * (k - 1)]) k--; if (k * BH > gy) gy = k * BH; }
   const base = Math.max(y, gy) + h; for (let b = z0; b <= z1; b++) for (let a = x0; a <= x1; a++) { const q = a + W * b; for (let k = c; k < H && k * BH < base; k++) if (occ[q + A * k]) return { gy, ok: false }; } return { gy, ok: true };
 }
-/** Brique restante la plus proche d'un point. */
-export function nearest(px, pz, avoid) { let b = -1, m = 1e9; for (let i = 0; i < g.n; i++) if (g.st[i] === 1) { const dx = cx(i) - px, dz = cz(i) - pz, q = dx * dx + dz * dz + (avoid ? avoid(i) : 0); if (q < m) { m = q; b = i; } } return b; }
+/** Brique restante la plus proche d'un point : on élargit un carré autour de lui en lisant la carte des hauteurs. ok(i) : la retenir ? max : distance. */
+export function nearest(px, pz, ok, max = 90) {
+  const { W, D, occ, top } = g, A = W * D, X = Math.floor(px + W / 2), Z = Math.floor(pz + D / 2); let b = -1, m = 1e9; const see = (x, z) => { if (x < 0 || z < 0 || x >= W || z >= D) return; const t = top[x + W * z]; if (!t) return; const i = occ[x + W * (z + D * (t - 1))] - 1; if (i < 0 || (ok && !ok(i))) return; const dx = cx(i) - px, dz = cz(i) - pz, q = dx * dx + dz * dz; if (q < m) { m = q; b = i; } };
+  for (let r = 0; r <= max; r++) { if (b >= 0 && r > Math.sqrt(m) + 2) break; if (!r) { see(X, Z); continue; } for (let k = -r; k <= r; k++) { see(X + k, Z - r); see(X + k, Z + r); } for (let k = 1 - r; k < r; k++) { see(X - r, Z + k); see(X + r, Z + k); } } return b;
+}

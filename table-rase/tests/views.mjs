@@ -1,4 +1,0 @@
-// Vue de départ de chaque monde, à hauteur d'yeux : node tests/views.mjs p|l
-import { open, ALL } from './lib.mjs'; const land = process.argv[2] === 'l';
-await Promise.all([[0, 1], [2, 3], [4, 5], [6, 7]].map(async ws => { const a = await open('test', { save: { ...ALL, coins: 1234, cur: 'marteau', seen: { marteau: 9, walk: 1, look: 99, map: 1 } }, w: land ? 844 : 390, h: land ? 390 : 844 });
-  for (const i of ws) { await a.ev(i => { TR.save.inf = Math.max(0, i - 6); TR.go(Math.min(6, i)); }, i); await a.step(250); await a.ev(() => document.getElementById('ban').replaceChildren()); await a.shot('v' + i); console.log(i, await a.ev(() => { TR.draw(); const r = TR.X.renderer.info; r.autoReset = false; r.reset(); TR.draw(); const o = [r.render.calls, r.render.triangles, JSON.stringify(TR.X.drawn), TR.g.n]; r.autoReset = true; return o.join(' '); })); } await a.end(); }));

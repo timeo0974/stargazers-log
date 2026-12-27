@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Table rase</title>
-<meta name="claude:search" content="Table rase : jeu 3D à la première personne, satisfaisant, pour téléphone et PC. Tu es dans un monde couvert de briques à tenons, tu dois toutes les faire disparaître : d'abord à la main, puis avec une pelle, un marteau, un aspirateur, une bille géante, de la dynamite, une tornade et un trou noir. Un dessin caché apparaît sous les briques. Six mondes, puis des mondes sans fin.">
+<meta name="claude:search" content="Table rase : jeu 3D à la première personne, satisfaisant, pour téléphone et PC. Un seul monde gigantesque, plus de mille milliards de briques à tenons, sans bord. Fais-les disparaître à la main, puis avec une pelle, un marteau, un aspirateur, une bille géante, de la dynamite, une tornade et un trou noir. Arbre de compétences, évolutions, équipement, robots, album de dessins cachés, vibrations.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -42,19 +42,20 @@ Bruitages : CC0.
 <div id="app"><canvas id="cv" aria-label="Terrain de jeu en trois dimensions"></canvas></div>
 <div id="floats" aria-hidden="true"></div>
 <div id="hud" hidden>
-  <div id="top"><div id="coins" class="tile"><i class="stud"></i><b id="cn">0</b></div><div id="prog"><span id="wn"></span><b id="pc">0 %</b><div id="bar"><i></i></div></div><button id="bmenu" class="tile" aria-label="Mondes et réglages"><i></i><i></i><i></i></button></div>
+  <div id="top"><div id="coins" class="tile"><i class="stud"></i><b id="cn">0</b></div><div id="prog"><b id="reste" aria-label="Briques restantes"></b><span id="wn"></span><span id="pc"></span><div id="bar"><i></i></div></div><button id="bmenu" class="tile" aria-label="Atelier, arbre, album et réglages"><i></i><i></i><i></i></button></div>
+  <button id="niv" class="tile"><span>Niv.</span><b id="nv">1</b><div><i id="xp"></i></div><em id="pts"></em></button>
   <div id="aim" aria-hidden="true"><div id="arrow"><i></i></div><div id="cross"></div></div>
   <canvas id="mini" aria-label="Plan du monde : touche un endroit pour y bondir"></canvas>
   <div id="combo" aria-hidden="true"><b></b><span></span></div>
   <button id="find" class="brick" hidden>Aller aux briques</button>
   <p id="hint"></p>
-  <div id="pad"><div id="stick" aria-hidden="true"><i id="knob"></i></div><button id="jump" class="tile" aria-label="Sauter"><i></i></button><button id="use"><img id="useimg" alt=""><i class="cd"></i></button></div>
+  <div id="pad"><div id="stick" aria-hidden="true"><i id="knob"></i></div><button id="jump" class="tile" aria-label="Sauter"><i></i></button><button id="use"><img id="useimg" alt=""><i class="cd" id="usecd"></i></button></div>
   <div id="low"><div id="chips"></div><div id="dock" role="toolbar" aria-label="Outils"></div></div>
 </div>
 <div id="ban" aria-live="polite"></div>
 <div id="title" hidden><p>Casse le mur avec ton doigt</p><button id="play" class="brick">Jouer</button></div>
-<div id="win" hidden><h1>Table rase&nbsp;!</h1><p id="wd"></p><dl id="ws"></dl><button id="next" class="brick"></button></div>
-<div id="sheet" hidden role="dialog" aria-modal="true" aria-label="Mondes et réglages"><div class="in"><header><h2>Mondes</h2><button id="close" class="tile" aria-label="Fermer">×</button></header><div id="cards"></div><h2>Réglages</h2><div id="sets"></div></div></div>
+<div id="win" hidden><h1 id="wd"></h1><p>Nouveau dessin dans l’album</p><dl id="ws"></dl><button id="next" class="brick">Continuer</button></div>
+<div id="sheet" hidden role="dialog" aria-modal="true" aria-label="Menu"><div class="in"><header><div id="scoins"><i class="stud"></i><b id="scn"></b></div><nav id="tabs" role="tablist"><button role="tab" data-t="atelier">Atelier</button><button role="tab" data-t="arbre">Arbre</button><button role="tab" data-t="album">Album</button><button role="tab" data-t="reglages">Réglages</button></nav><button id="close" class="tile" aria-label="Fermer">×</button></header><div id="page"></div></div></div>
 <div id="err" hidden></div>
 <script>window.__SFX=/*SFX*/;</script>
 <script>/*JS*/</script>
