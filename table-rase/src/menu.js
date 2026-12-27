@@ -1,5 +1,5 @@
 // Le menu : atelier (achats), arbre de compétences, album des dessins, réglages.
-import { view } from './gfx.js';
+import { view, fond } from './gfx.js';
 import { G, save, store, wipe, num, court } from './state.js';
 import { TOOLS, own, lv, evo, upCost, evoCost, EQ, ROB, eq, eqCost, robCost, SK, NODES, sk, points, ouvert, peut, apprend, niveau, seuil, NIV, ALB, vus } from './progres.js';
 import { DESSINS, TOTAL } from './worlds.js';
@@ -11,8 +11,8 @@ const icon = id => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[id
 let acts = {}, img = {}, tab = 'atelier', choisi = null, apres = () => { };
 export function initMenu(a, i, f) { acts = a; img = i; apres = f; $('close').onclick = fermer; toc($('close')); for (const b of $('tabs').children) { b.onclick = () => { tab = b.dataset.t; SND.click(); vib('tap'); dessine(); $('sheet').scrollTop = 0; }; toc(b); } $('sheet').addEventListener('pointerdown', () => SND.init()); }
 export const ouverte = () => !$('sheet').hidden;
-export function ouvrir(t) { SND.init(); SND.click(); acts.letGo(); acts.unlock(); acts.saveNow(); if (t) tab = t; choisi = null; $('sheet').hidden = false; G.pause = true; dessine(); $('sheet').scrollTop = 0; }
-export function fermer() { $('sheet').hidden = true; G.pause = false; apres(); }
+export function ouvrir(t) { SND.init(); SND.click(); acts.letGo(); acts.unlock(); acts.saveNow(); if (t) tab = t; choisi = null; $('sheet').hidden = false; G.pause = true; fond(true); dessine(); $('sheet').scrollTop = 0; }
+export function fermer() { $('sheet').hidden = true; G.pause = false; fond(false); apres(); }
 /** Y a-t-il quelque chose à acheter dans l'atelier qui n'est pas déjà proposé en bas de l'écran ? */
 export const affaires = () => own('pelle') && (EQ.some(e => { const c = eqCost(e); return c !== null && c <= save.coins; }) || ROB.some((r, i) => { const c = robOk(i) ? robCost(i) : null; return c !== null && c <= save.coins; }));
 const robOk = i => own('marteau') && (i === 0 || save.rob[0] > 0);

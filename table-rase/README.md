@@ -37,7 +37,9 @@ Le total affiché vient d'une moyenne mesurée (2 168 briques par parcelle, sur 
 
 ### Téléphone couché
 
-Réglé sur l'iPhone 15 : 852 × 393 (plein écran), 852 × 343 et 734 × 343 (Safari), 734 × 290 (page avec un bandeau au-dessus). Rien sous l'encoche, textes d'au moins 12 px, boutons d'au moins 44 px de haut. Les améliorations n'apparaissent au-dessus des outils que quand on peut les payer, pour garder la vue dégagée ; elles sont toutes dans l'Atelier.
+Réglé sur l'iPhone 15 : 852 × 315 (app Claude, qui garde 78 px en haut pour ses boutons), 852 × 393 (plein écran), 852 × 343 et 734 × 343 (Safari), 734 × 290 (page avec un bandeau au-dessus). Rien sous l'encoche, textes d'au moins 12 px, boutons d'au moins 44 px de haut. Les améliorations n'apparaissent au-dessus des outils que quand on peut les payer, pour garder la vue dégagée ; elles sont toutes dans l'Atelier.
+
+Dans l'app Claude, la page demande les côtés de l'écran avec `<meta name="claude:viewport-fit-sides" content="cover">`. L'app refuse toute image 3D sous sa barre du haut : la bande prend donc la couleur du ciel (`--ciel`). `text-size-adjust:100%` empêche Safari de grossir les textes.
 
 ### Vibrations
 
