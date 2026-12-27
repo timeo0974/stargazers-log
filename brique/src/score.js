@@ -22,13 +22,13 @@ export function initScore() {
   on('topple', b => { if (b.grp && G.stats && isPlay()) G.stats.hurt.add(b.grp); hit(b, .3); });
   on('lost', b => hit(b, .5));
   on('used', t => { if (isPlay()) G.stats?.tools.add(t); });
-  on('gain', v => { v = Math.max(1, Math.round(v)); if (G.silent) return; save.ecl += v; save.total += v; if (G.stats) G.stats.ecl += v; emit('ecl', v); });
+  let frac = 0; on('gain', v => { if (G.silent) return; if (G.free) { if (G.time < (G.boomT || 0)) return; frac += v * .1; v = Math.floor(frac); frac -= v; if (!v) return; } v = Math.max(1, Math.round(v)); save.ecl += v; save.total += v; if (G.stats) G.stats.ecl += v; emit('ecl', v); });
   on('structHit', st => { for (const o of structs.values()) if (o !== st && o.t0 && !o.done && G.time - o.t0 < 12) o.collateral++; });
   on('structDown', st => {
-    if (!isPlay() || !LAB[st.name]) return; const s = G.stats; if (s) s.structs++; const n = LAB[st.name] || 'Structure', base = Math.round(12 + st.total * .9), dt = G.time - st.t0, L = [[n + ' à terre', base]];
-    if (st.chain) { L.push(['Réaction en chaîne', Math.round(base * .8)]); if (s) s.chains++; }
-    if (!st.collateral) { L.push(['Démolition propre', Math.round(base * .5)]); if (s) s.clean++; } if (dt < 7) L.push(['Éclair', Math.round(base * .5)]);
-    emit('gain', L.reduce((a, b) => a + b[1], 0)); emit('banner', L); shake(.55); vib([40, 40, 80]); SND.fanfare(false);
+    if (!isPlay() || !LAB[st.name]) return; const s = G.stats; if (s) s.structs++; const base = Math.round(12 + st.total * .9), dt = G.time - st.t0, tags = []; let v = base;
+    if (st.chain) { tags.push('en chaîne'); v += Math.round(base * .8); if (s) s.chains++; }
+    if (!st.collateral) { tags.push('propre'); v += Math.round(base * .5); if (s) s.clean++; } if (dt < 7) { tags.push('éclair'); v += Math.round(base * .5); }
+    emit('gain', v); emit('banner', [[LAB[st.name] + ' à terre', v, tags.join(', ')]]); shake(.55); vib([40, 40, 80]); SND.fanfare(false);
   });
 }
 export function updateScore(dt) {

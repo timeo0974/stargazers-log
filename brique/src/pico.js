@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { G, clamp, damp, lerp, angDiff, emit, rand } from './state.js';
 import { scene } from './render.js';
-import { R, world, byCol, GR, groups, ID } from './physics.js';
+import { R, world, byCol, GR, groups, ID, raycast } from './physics.js';
 import { cam, shake } from './cam.js';
 import { FX } from './fx.js';
 import { SND } from './audio.js';
@@ -86,17 +86,19 @@ export function initPico() {
   faceC = document.createElement('canvas'); faceC.width = 128; faceC.height = 88; faceX = faceC.getContext('2d'); faceT = new THREE.CanvasTexture(faceC); faceT.colorSpace = THREE.SRGBColorSpace; const fm = new THREE.Mesh(new THREE.PlaneGeometry(.44, .28), new THREE.MeshBasicMaterial({ map: faceT })); fm.position.z = .252; head.add(fm);
   setSkin('chantier'); setToolMesh('marteau'); drawFace('ok');
 }
+// Pico est léger : il bute contre un bloc posé au lieu de pousser l'escalier que le joueur vient de construire.
+const PDENS = .8;
 export function placePico(p, yaw = Math.PI) {
   if (pico.body && byCol.get(pico.col?.handle) === pico) { world.removeRigidBody(pico.body); byCol.delete(pico.col.handle); }
   pico.body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.x, p.y + RH, p.z).lockRotations().setCanSleep(false).setCcdEnabled(true));
-  pico.col = world.createCollider(R.ColliderDesc.capsule(.22, .34).setDensity(6).setFriction(0).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0).setCollisionGroups(groups(GR.PICO, GR.TERRAIN | GR.BLOCK)).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(400), pico.body);
+  pico.col = world.createCollider(R.ColliderDesc.capsule(.22, .34).setDensity(PDENS).setFriction(0).setFrictionCombineRule(R.CoefficientCombineRule.Min).setRestitution(0).setCollisionGroups(groups(GR.PICO, GR.TERRAIN | GR.BLOCK)).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(400), pico.body);
   byCol.set(pico.col.handle, pico); pico.body.userData = pico; Object.assign(pico, { x: p.x, y: p.y + RH, z: p.z, vx: 0, vy: 0, vz: 0, yaw, stun: 0, ground: false, zip: null }); pico.safe = { x: p.x, y: p.y, z: p.z }; noGround = 0;
 }
 export function respawn(silent) { const s = pico.safe; pico.body.setTranslation({ x: s.x, y: s.y + RH + .6, z: s.z }, true); pico.body.setLinvel({ x: 0, y: 0, z: 0 }, true); pico.zip = null; pico.x = s.x; pico.y = s.y + RH; pico.z = s.z; if (!silent) { FX.ring({ x: s.x, y: s.y, z: s.z }, 1.6, 0x7fe9ff); SND.bonk(); emit('respawn'); } }
-const ballS = () => (ballS.s ||= new R.Ball(.24)), DOWN = { x: 0, y: -1, z: 0 };
+const ballS = () => (ballS.s ||= new R.Ball(.24)), DOWN = { x: 0, y: -1, z: 0 }, UP = { x: 0, y: 1, z: 0 }; let hang = 0;
 export function hitPico(b) { // un bloc lourd tombe sur Pico
   const rx = b.vx - pico.vx, ry = b.vy - pico.vy, rz = b.vz - pico.vz, rel = Math.hypot(rx, ry, rz); if (rel < 6.5 || b.mass < 2 || pico.stun > 0 || pico.zip) return;
-  pico.stun = .75; SND.bonk(); shake(.35); FX.sparks({ x: pico.x, y: pico.y + .7, z: pico.z }, null, 10); pico.body.applyImpulse({ x: clamp(rx, -6, 6) * 2, y: 6, z: clamp(rz, -6, 6) * 2 }, true); emit('vib', 60); emit('bonk');
+  pico.stun = .75; SND.bonk(); shake(.35); FX.sparks({ x: pico.x, y: pico.y + .7, z: pico.z }, null, 10); pico.body.setLinvel({ x: pico.vx + clamp(rx, -6, 6), y: 3.2, z: pico.vz + clamp(rz, -6, 6) }, true); emit('vib', 60); emit('bonk');
 }
 export function physPico(dt) { // appelé à chaque sous-pas
   const b = pico.body; if (!b || pico.frozen) return; const v = b.linvel(), t = b.translation(); let vx = v.x, vy = v.y, vz = v.z; noGround -= dt;
@@ -108,8 +110,15 @@ export function physPico(dt) { // appelé à chaque sous-pas
   if (pico.zip) { const z = pico.zip, dx = z.x - t.x, dy = z.y - t.y, dz = z.z - t.z, l = Math.hypot(dx, dy, dz) || 1; z.t = (z.t || 0) + dt; const sp = Math.min(24, 8 + z.t * 40); vx = dx / l * sp; vy = dy / l * sp; vz = dz / l * sp; if (l < 1.3 || z.t > 1.8) { pico.zip = null; vy = 7; vx *= .25; vz *= .25; emit('zipEnd'); } b.setLinvel({ x: vx, y: vy, z: vz }, true); return; }
   if (pico.stun > 0) pico.stun -= dt;
   else {
-    const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), sp = 6.6 * pico.speedK, wx = (I.mx * c + I.my * s) * sp + gx, wz = (-I.mx * s + I.my * c) * sp + gz, ac = (pico.ground ? 75 : 26) * dt, dx = wx - vx, dz = wz - vz, l = Math.hypot(dx, dz), k = l > ac ? ac / l : 1; vx += dx * k; vz += dz * k;
+    const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), sp = 6.6 * pico.speedK, wx = (I.mx * c + I.my * s) * sp + gx, wz = (-I.mx * s + I.my * c) * sp + gz, ac = (hang > .2 ? 9 : pico.ground ? 75 : 26) * dt, dx = wx - vx, dz = wz - vz, l = Math.hypot(dx, dz), k = l > ac ? ac / l : 1; vx += dx * k; vz += dz * k;
     buf -= dt; if (buf > 0 && coy > 0) { vy = 9.5; noGround = .2; coy = 0; buf = 0; pico.ground = false; squash = .22; SND.jump(); pico.launch = false; FX.dust({ x: t.x, y: t.y - .85, z: t.z }, 3, { col: 0xd8cdb8, a: .3 }, .5); }
+  }
+  // Rattrapage de rebord : en l'air, contre une arête à hauteur de taille, Pico se hisse.
+  const im = Math.hypot(I.mx, I.my); hang -= dt;
+  if (!pico.ground && im > .35 && vy < 4.5 && pico.stun <= 0 && !pico.launch) {
+    const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), ux = (I.mx * c + I.my * s) / im, uz = (-I.mx * s + I.my * c) / im; let top = null;
+    for (const k of [.5, .85]) { const q = raycast({ x: t.x + ux * k, y: t.y + .15, z: t.z + uz * k }, DOWN, .95, GR.TERRAIN | GR.BLOCK); if (q && q.t > .02 && q.ny > .75 && !q.obj?.debris) { top = q; break; } }
+    if (top && top.t > .45 && !raycast(t, UP, 1.1, GR.TERRAIN | GR.BLOCK)) { const rise = top.y + RH - t.y; if (rise > .1) { vy = Math.max(vy, 2.6 + rise * 4.2); if (hang <= 0) { SND.step?.(); squash = .16; } hang = .3; } }
   }
   if (pico.ground) pico.launch = false; b.setLinvel({ x: vx, y: vy, z: vz }, true);
 }

@@ -108,12 +108,12 @@ export function dropJoint(o, bodyGone) {
   if (!joints.delete(o)) return; o.gone = true; o.a.joints?.delete(o); o.b.joints?.delete(o); if (o.rope) ropes.delete(o);
   world.removeImpulseJoint(o.j, true); if (o.onDrop) o.onDrop();
 }
-export function glue(a, b, strength = 240) {
+export function glue(a, b, strength = 240, soft = false) {
   if (a.joints) for (const o of a.joints) if (o.glue && (o.a === b || o.b === b)) return o;
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, qa = new THREE.Quaternion(-a.qx, -a.qy, -a.qz, a.qw), qb = new THREE.Quaternion(-b.qx, -b.qy, -b.qz, b.qw);
   const o = link(world.createImpulseJoint(R.JointData.fixed(inv(a, mid), qa, inv(b, mid), qb), a.body, b.body, true), a, b, { glue: strength });
   o.j.setContactsEnabled(false);
-  for (const k of [a, b]) if (!k.fixed && !k.glued) { k.glued = true; k.pool.inf(k); } return o;
+  if (!soft) for (const k of [a, b]) if (!k.fixed && !k.glued) { k.glued = true; k.pool.inf(k); } return o;
 }
 export function hinge(a, b, at, axis, o = {}) {
   const j = world.createImpulseJoint(R.JointData.revolute(inv(a, at), inv(b, at), axis), a.body, b.body, false);

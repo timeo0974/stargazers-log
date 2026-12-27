@@ -70,7 +70,9 @@ export class Level {
     for (const c of this.cores) {
       if (c.got || c.hidden) continue; c.t += dt; const p = c.body.translation(); c.x = p.x; c.y = p.y; c.z = p.z; if (p.y < -5 || (water.on && p.y < water.y - .5 && water.test(p.x, p.z))) { const h = c.safe || c.home; c.body.setTranslation({ x: h.x, y: h.y + 1, z: h.z }, true); c.body.setLinvel({ x: 0, y: 0, z: 0 }, true); FX.ring(h, 2, 0x7fe9ff); }
       c.m.position.set(p.x, p.y, p.z); c.a.rotation.set(c.t * 1.1, c.t * 1.7, 0); c.a.position.y = Math.sin(c.t * 2.4) * .05; c.g.rotation.set(Math.sin(c.t) * .35 + 1.2, c.t * 1.3, 0); c.s.scale.setScalar(2.4 + Math.sin(c.t * 3) * .3);
-      const d = Math.hypot(p.x - pico.x, p.y - pico.y, p.z - pico.z); c.col.material.opacity = .13 * clamp((d - 4) / 8, 0, 1); if (d < 1.38 && G.mode === 'jeu' && !G.lock) this.take(c);
+      const d = Math.hypot(p.x - pico.x, p.y - pico.y, p.z - pico.z); c.col.material.opacity = .13 * clamp((d - 4) / 8, 0, 1); if (d < 1.38 && G.mode === 'jeu' && !G.lock) { this.take(c); continue; }
+      // Un Noyau délogé file vers Pico dès qu'il est à portée et que rien ne les sépare.
+      if (d < 4 && G.mode === 'jeu' && !G.lock && ((c.loose ||= Math.hypot(p.x - c.home.x, p.y - c.home.y, p.z - c.home.z) > 1.2) || d < 2.7)) { c.lt = (c.lt || 0) - dt; if (c.lt <= 0) { c.lt = .1; const q = { x: (pico.x - p.x) / d, y: (pico.y + .2 - p.y) / d, z: (pico.z - p.z) / d }; c.pull = !raycast(p, q, d - .7, GR.TERRAIN | GR.BLOCK); } if (c.pull) { const k = 6 + (4 - d) * 3; c.body.setLinvel({ x: (pico.x - p.x) / d * k, y: (pico.y + .4 - p.y) / d * k, z: (pico.z - p.z) / d * k }, true); } }
     }
   }
   take(c) { c.got = true; c.m.visible = false; c.body.setEnabled(false); byCol.delete(c.colr.handle); FX.flash(c, 5, 0x7fe9ff, .4); FX.ring(c, 5, 0x7fe9ff, false, .8); FX.sparks(c, null, 24); FX.confetti(c, 30); SND.memory(); shake(.3); vib([30, 40, 30, 40, 90]); slowmo(.25, .7, true); emit('core', c); }

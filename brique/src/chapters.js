@@ -17,7 +17,7 @@ const DAY = 0xfff1d6;
 const marche = {
   id: 'marche', name: 'La Place du Marché', short: 'Marché', mood: 'marche', seed: 3, spawn: [0, 0, 17], yaw: 0, stock: 6, board: [-23, 23, -25, 21],
   theme: { sky: ['#5f9fb0', '#ffdca6', '#a3683f'], fog: '#efc995', fogN: 46, fogF: 150, sun: '#ffe3b3', sunI: 3.1, hemi: ['#fff3da', '#a7764e'], hemiI: 1.15, dir: [.55, .85, .5], bokeh: 0xffc77a },
-  shots: [[[26, 15, 28], [10, 9, 25], [0, 3, 2]], [[-20, 6, 12], [-9, 5, 13], [-14, 3, 9]], [[12, 12, 0], [5, 9, -4], [0, 9, -18]]],
+  shots: [[[26, 15, 28], [10, 9, 25], [0, 3, 2]], [[-6, 5.5, 19], [-3, 7, 14.5], [-13, 3.2, 8]], [[12, 12, 0], [5, 9, -4], [0, 9, -18]]],
   start: ['marteau'], mats: ['bois', 'brique'],
   make(L) {
     workbench(L); trim(L, -23, 23, -25, 21); L.ground(-23, 23, -10, 21, 0, 'pave'); L.ground(-23, 23, -25, -10, 4, 'pave', { th: 7, c: 0xd9cbb0 });

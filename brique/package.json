@@ -1,21 +1,17 @@
 {
   "name": "brique",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "BRIQUE : jeu 3D de construction et destruction pour téléphone",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "node build.mjs"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "dependencies": {
-    "@dimforge/rapier3d-compat": "^0.21.0",
     "@dimforge/rapier3d-simd-compat": "^0.21.0",
     "@fontsource/bungee": "^6.0.0",
     "@fontsource/rubik": "^6.0.0",
     "@fontsource/vollkorn": "^6.0.0",
     "esbuild": "^0.28.2",
     "three": "^0.188.0"
-  }
+  },
+  "private": true
 }

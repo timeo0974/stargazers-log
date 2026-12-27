@@ -76,6 +76,8 @@ export function place() {
   b.st = null; b.grow = .22; if (!B.free) G.stock -= c; b.cost = c; hist.push(b); if (hist.length > 60) hist.shift();
   const near = overlap({ x: b.x, y: b.y, z: b.z }, BXF(w, h, d, -.05), GR.TERRAIN | GR.BLOCK).filter(k => k !== b && !k.debris && !k.proj && k.blk);
   if (B.glue) { let n = 0; for (const k of near) if (n < 6) { glue(b, k, 260); n++; } if (n) { SND.glue(b); FX.sparks(b, null, 4); } }
+  // Sans colle, l'aimant tient quand même un bloc bien appuyé : assez pour grimper, trop peu pour un coup de marteau. En porte-à-faux, il faut coller.
+  else if (overlap({ x: b.x, y: b.y - h / 2 - .03, z: b.z }, BXF(.3, .12, .3, 0), GR.TERRAIN | GR.BLOCK).some(k => k !== b && !k.debris)) { let n = 0; for (const k of near) if (n < 5 && (k.built || k.fixed)) { glue(b, k, 42, true); n++; } }
   SND.place(b.mat.snd, b); vib(14); shake(.045); FX.dust({ x: b.x, y: b.y - h / 2, z: b.z }, 3, { w, h: .1, d, col: 0xe8dcc4, a: .4 }, .5); if (G.stats) G.stats.built++; emit('built', b);
 }
 export function undo() { while (hist.length) { const b = hist.pop(); if (b.dead) continue; FX.dust(b, 3, b, .5); if (!B.free) G.stock += b.cost || 0; remove(b); SND.extract(b); vib(10); return true; } SND.bad(); return false; }
