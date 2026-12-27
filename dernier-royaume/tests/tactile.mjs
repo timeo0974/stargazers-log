@@ -1,6 +1,6 @@
 // Téléphone tenu à l'horizontale puis à la verticale, avec de vrais appuis.
 import { ouvrir, juge } from './lib.mjs';
-const J = juge('tactile'), g = await ouvrir('', { w: 844, h: 390, tactile: true, dpr: 1 }), p = g.p, ev = g.ev;
+const J = juge('tactile'), g = await ouvrir('?qualite=basse', { w: 844, h: 390, tactile: true, dpr: 1 }), p = g.p, ev = g.ev;
 try {
   await p.waitForTimeout(500); await p.screenshot({ path: '.tmp/m_titre.png' }); await p.getByRole('button', { name: 'Commencer' }).tap(); await p.waitForFunction(() => DR.mode === 'recit'); await p.waitForTimeout(300); await p.locator('#rPasser').tap(); await p.waitForFunction(() => DR.mode === 'jeu'); await p.waitForTimeout(900);
   const doigt = (type, l) => ev(([type, l]) => { const c = document.getElementById('toile'), t = l.map(([id, x, y]) => new Touch({ identifier: id, target: c, clientX: x, clientY: y })); c.dispatchEvent(new TouchEvent(type, { changedTouches: t, touches: t, targetTouches: t, bubbles: true, cancelable: true })); }, [type, l]);

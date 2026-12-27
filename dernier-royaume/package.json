@@ -1,13 +1,17 @@
 {
   "name": "dernier-royaume",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Le Dernier Royaume : RPG médiéval en 3D dans le navigateur, V1",
-  "scripts": { "build": "node build.mjs", "test": "node tests/tout.mjs" },
+  "description": "Le Dernier Royaume : RPG médiéval en 3D dans le navigateur, V1.1",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/tout.mjs"
+  },
   "dependencies": {
     "@fontsource/alegreya": "^6.0.0",
     "@fontsource/alegreya-sans": "^6.0.0",
     "@fontsource/grenze-gotisch": "^6.0.0",
+    "cannon-es": "0.20.0",
     "esbuild": "^0.28.2",
     "three": "^0.188.0"
   }

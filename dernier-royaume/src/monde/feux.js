@@ -4,11 +4,11 @@ import { lisse, vers } from '../moteur/maths.js';
 const RESERVE = 5;
 export class Feux {
   constructor(scene, temps) {
-    this.scene = scene; this.liste = []; this.lampes = Array.from({ length: RESERVE }, () => { const l = new THREE.PointLight('#ffb066', 0, 12, 1.6); scene.add(l); return { l, feu: null, i: 0 }; }); this.temps = temps; this.main = new THREE.PointLight('#ffc384', 0, 9, 1.5); scene.add(this.main);
+    this.scene = scene; this.liste = []; this.lampes = Array.from({ length: RESERVE }, () => { const l = new THREE.PointLight('#ffbd80', 0, 12, 1.6); scene.add(l); return { l, feu: null, i: 0 }; }); this.temps = temps; this.main = new THREE.PointLight('#ffcf9c', 0, 9, 1.5); scene.add(this.main);
     this.matFlamme = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { temps }, vertexShader: `attribute vec4 cen; varying vec2 u; varying float g; void main(){ u = uv; g = cen.x * 3.1 + cen.z; vec3 c = cen.xyz; vec3 av = cameraPosition - c; av.y = 0.; av = normalize( av ); vec3 dr = vec3( av.z, 0., - av.x ); gl_Position = projectionMatrix * viewMatrix * vec4( c + dr * position.x * cen.w + vec3( 0., position.y * cen.w, 0. ) + av * .12 * cen.w, 1. ); }`,
       fragmentShader: `varying vec2 u; varying float g; uniform float temps; float h( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5 ); } float b( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3. - 2. * f ); return mix( mix( h( i ), h( i + vec2( 1, 0 ) ), f.x ), mix( h( i + vec2( 0, 1 ) ), h( i + 1. ), f.x ), f.y ); }
         void main() { float t = temps * 1.9 + g * 7.; vec2 p = u; p.x += ( b( vec2( p.x * 3., p.y * 2.6 - t ) ) - .5 ) * .5 * p.y; float n = b( vec2( p.x * 5. + g, p.y * 3.4 - t * 1.35 ) ) * .6 + b( vec2( p.x * 11., p.y * 7. - t * 2.2 ) ) * .4; float f = ( 1. - abs( p.x - .5 ) * 2.5 ) * ( 1.12 - p.y ) * smoothstep( 0., .12, p.y ); f = smoothstep( .22, .68, f * .85 + n * .5 - p.y * .38 );
-          vec3 c = mix( vec3( .85, .13, .02 ), vec3( 1.5, .62, .12 ), f ); c = mix( c, vec3( 1.9, 1.35, .6 ), smoothstep( .72, 1., f ) * ( 1. - p.y ) ); gl_FragColor = vec4( c * f, f );
+          vec3 c = mix( vec3( .85, .13, .02 ), vec3( 1.5, .62, .12 ), f ); c = mix( c, vec3( 1.9, 1.35, .6 ), smoothstep( .72, 1., f ) * ( 1. - p.y ) ); gl_FragColor = vec4( c * f * 2.1, f );
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }` });

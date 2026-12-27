@@ -1,6 +1,7 @@
 // Modèles GLB et atlas de couleurs embarqués. Les décors fixes sont fusionnés par atlas pour limiter les appels d'affichage.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { matiere } from './matieres.js';
 import { clone as cloneSquelette } from 'three/examples/jsm/utils/SkeletonUtils.js';
 const octets = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 export async function degonfler(b64) { const f = new Blob([octets(b64)]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(f).arrayBuffer()); }
@@ -9,7 +10,7 @@ export const Modeles = {
   async charger(paquet, avance) {
     const tout = await degonfler(paquet.modeles), noms = paquet.index; for (const [n, o, l] of noms) this.brut.set(n, tout.buffer.slice(tout.byteOffset + o, tout.byteOffset + o + l));
     await Promise.all(Object.entries(paquet.textures).map(async ([n, b]) => { const im = new Image(); im.src = 'data:image/webp;base64,' + b; await im.decode(); const t = new THREE.Texture(im); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true; this.textures[n] = t; }));
-    for (const n of ['dungeon', 'hexagon', 'forest', 'resources', 'weapons']) this.matieres[n] = new THREE.MeshLambertMaterial({ map: this.textures[n] });
+    for (const n of ['dungeon', 'hexagon', 'forest', 'resources', 'weapons']) this.matieres[n] = matiere({ genre: 'atlas' }, { map: this.textures[n] });
     this.lecteur = new GLTFLoader(); let k = 0;
     for (const [n] of noms) { const g = await this.lecteur.parseAsync(this.brut.get(n), ''); this.pret.set(n, g); if (n.startsWith('anims/')) for (const c of g.animations) this.clips[c.name] = c; if (++k % 12 === 0) { avance?.(k / noms.length); await new Promise(r => setTimeout(r)); } }
     this.brut.clear();
@@ -17,7 +18,7 @@ export const Modeles = {
   scene(n) { const g = this.pret.get(n); if (!g) throw new Error('Modèle absent : ' + n); return g.scene; },
   // Objet mobile isolé (porte, couvercle, objet à ramasser)
   objet(n) { const o = this.scene(n).clone(), m = this.matieres[n.split('/')[0]]; o.traverse(q => { if (q.isMesh) { q.material = m; q.castShadow = q.receiveShadow = true; } }); return o; },
-  personnage(n, texture) { const o = cloneSquelette(this.scene('adventurers/' + n)), m = new THREE.MeshLambertMaterial({ map: this.textures[texture] }); o.traverse(q => { if (q.isMesh) { q.material = m; q.castShadow = q.receiveShadow = true; q.frustumCulled = false; } }); return o; },
+  personnage(n, texture) { const o = cloneSquelette(this.scene('adventurers/' + n)), m = matiere({ genre: 'perso' }, { map: this.textures[texture] }); o.traverse(q => { if (q.isMesh) { q.material = m; q.castShadow = q.receiveShadow = true; q.frustumCulled = false; } }); return o; },
   // Géométries en mètres, une par maillage, sans quantification
   pieces(n) {
     const c = (this.cache ||= new Map()); if (c.has(n)) return c.get(n); const l = [], s = this.scene(n); s.updateMatrixWorld(true);

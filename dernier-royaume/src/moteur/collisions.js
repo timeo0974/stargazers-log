@@ -41,7 +41,7 @@ export class Collisions {
       if (!c.solide) continue; const h = c.genre === 'rond' ? c.y1 : c.y + c.dy; if (h > pied + marche || h <= y) continue; const X = x - c.x, Z = z - c.z;
       if (c.genre === 'rond' ? Math.hypot(X, Z) < c.r + r * .5 : Math.abs(X * c.ax.x + Z * c.ax.z) < c.dx + r * .5 && Math.abs(X * c.az.x + Z * c.az.z) < c.dz + r * .5) y = h;
     }
-    return y;
+    const h = this.mobiles?.dessus(x, z, r, pied) ?? -Infinity; return Math.max(y, h);
   }
   // Distance libre le long d'un rayon (caméra)
   rayon(o, d, max) {

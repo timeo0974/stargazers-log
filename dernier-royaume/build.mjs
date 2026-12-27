@@ -10,7 +10,7 @@ const polices = [police('grenze-gotisch', 'grenze-gotisch-latin-600-normal.woff2
 const M = path.join(R, 'ressources/modeles'), index = [], morceaux = []; let o = 0;
 for (const d of fs.readdirSync(M).sort()) for (const f of fs.readdirSync(path.join(M, d)).sort()) { const b = fs.readFileSync(path.join(M, d, f)); index.push([d + '/' + f.replace('.glb', ''), o, b.length]); morceaux.push(b); o += b.length; }
 const lot = (d, ext) => Object.fromEntries(fs.readdirSync(path.join(R, 'ressources', d)).sort().map(f => [f.replace(ext, ''), b64(path.join(R, 'ressources', d, f))]));
-const paquet = { index, modeles: zlib.gzipSync(Buffer.concat(morceaux), { level: 9 }).toString('base64'), textures: lot('textures', '.webp'), sons: lot('sons', '.mp3') };
+const paquet = { index, modeles: zlib.gzipSync(Buffer.concat(morceaux), { level: 9 }).toString('base64'), textures: lot('textures', '.webp'), matieres: lot('matieres', '.webp'), sons: lot('sons', '.mp3') };
 const notice = `<!--
 Modèles KayKit par Kay Lousberg (kaylousberg.com), CC0 1.0. Bruitages CC0 1.0 (Kenney, OpenGameArt, Freesound).
 ${fs.readdirSync(path.join(R, 'licences')).map(f => '\n== ' + f + ' ==\n' + fs.readFileSync(path.join(R, 'licences', f), 'utf8')).join('\n').replace(/--+/g, '==')}
@@ -18,4 +18,4 @@ ${fs.readdirSync(path.join(R, 'licences')).map(f => '\n== ' + f + ' ==\n' + fs.r
 `;
 let html = fs.readFileSync(path.join(R, 'src/index.html'), 'utf8').replace('<head>', () => '<head>\n' + notice); const mettre = (k, v) => { if (!html.includes(k)) throw new Error('Repère absent : ' + k); html = html.replace(k, () => v); };
 mettre('/*FONTS*/', polices); mettre('/*CSS*/', fs.readFileSync(path.join(R, 'src/style.css'), 'utf8')); mettre('/*PAQUET*/null', JSON.stringify(paquet)); mettre('/*JS*/', js);
-fs.writeFileSync(path.join(R, 'DERNIER-ROYAUME.html'), html); console.log(`DERNIER-ROYAUME.html ${(html.length / 1048576).toFixed(2)} Mo (code ${js.length >> 10} Ko, modèles ${paquet.modeles.length >> 10} Ko, sons ${JSON.stringify(paquet.sons).length >> 10} Ko)`);
+fs.writeFileSync(path.join(R, 'DERNIER-ROYAUME.html'), html); console.log(`DERNIER-ROYAUME.html ${(html.length / 1048576).toFixed(2)} Mo (code ${js.length >> 10} Ko, modèles ${paquet.modeles.length >> 10} Ko, matières ${JSON.stringify(paquet.matieres).length >> 10} Ko, sons ${JSON.stringify(paquet.sons).length >> 10} Ko)`);
