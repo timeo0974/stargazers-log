@@ -33,6 +33,8 @@ Briques spéciales : dorée (20 tenons), noire à points orange (explose), arc-e
 ### Le monde
 
 24 576 × 24 576 parcelles de 48 × 32 tenons, refermé sur lui-même, en huit décors. Rien n'est stocké : une parcelle est recalculée depuis son adresse, toujours pareille. Seules les 5 × 5 parcelles autour du joueur existent en détail ; au-delà, des blocs simplifiés jusqu'à l'horizon. Les briques déjà enlevées sont gardées dans le navigateur, parcelle par parcelle.
+
+Dans l'app Claude, le stockage du navigateur d'une page intégrée peut s'effacer à la fermeture. La partie est donc aussi copiée dans l'espace privé du joueur sur l'artifact (`src/nuage.js`, options `db`, `user` et `ui` à déclarer), toutes les 20 secondes et à chaque pause. La partie la plus avancée gagne ; « Tout effacer » efface aussi cette copie. Fichier ouvert seul : rien ne change.
 Le total affiché vient d'une moyenne mesurée (2 168 briques par parcelle, sur 21 333 tirées au hasard, ± 10) : c'est une estimation, pas un compte.
 
 ### Téléphone couché
@@ -63,6 +65,10 @@ node tests/marche.mjs                       # marcheur fou : jamais hors du mond
 node tests/hud.mjs                          # interface sur plusieurs écrans, chevauchements
 node tests/live.mjs                         # boucle réelle, bac à sable et CSP stricte
 node tests/divers.mjs q ville               # poids d'affichage (few : dernières briques, son : niveaux sonores)
+node tests/bugs.mjs                         # un essai par bug corrigé (accepte un autre fichier HTML en argument)
+node tests/singe.mjs 1,2,3 60              # joue n'importe comment et recompte le monde après chaque geste
+node tests/doigts.mjs 1 700                # touchers au hasard partout : jeu, boutons, menus, rotations, veille
+node tests/nuage.cjs compte                # partie gardée sur le compte Claude (aussi : anonyme, sans)
 ```
 
 Les tests utilisent le Chromium et le Playwright de la machine (`/opt/pw-browsers`).

@@ -32,6 +32,6 @@ export function updPlayer(dt) {
   const f = stand(me.x, me.z, me.y, R, TALL, st), was = me.on; if (!f.ok && !free) me.y += dt * 14; // coincé : on remonte
   if (me.vy > 0) { me.y += me.vy * dt; me.vy -= 44 * dt; me.on = false; if (!stand(me.x, me.z, me.y, R, TALL, .05).ok) { me.y -= me.vy * dt; me.vy = 0; } }
   else if (me.y > f.gy + .02) { me.vy -= 44 * dt; if (corps.plane && me.hold && me.vy < -5.5) me.vy = -5.5; me.y += me.vy * dt; me.on = false; if (me.y <= f.gy) { if (me.vy < -14) { me.land = Math.min(1, -me.vy / 34); SND.step(1); emit('land', -me.vy); } me.y = f.gy; me.vy = 0; me.on = true; } }
-  else { me.y = f.gy; me.vy = 0; me.on = true; } me.co = me.on ? .12 : Math.max(0, (me.co || 0) - dt); if (was && !me.on && me.vy <= 0 && me.y - f.gy < 1.6) { me.y = f.gy; me.vy = 0; me.on = true; }
+  else { me.y = f.gy; me.vy = 0; me.on = true; } me.co = me.on ? .12 : Math.max(0, (me.co || 0) - dt); if (me.on) me.n2 = corps.deux; if (was && !me.on && me.vy <= 0 && me.y - f.gy < 1.6) { me.y = f.gy; me.vy = 0; me.on = true; }
   const v = Math.hypot(me.vx, me.vz); me.amp = damp(me.amp, me.on ? Math.min(1, v / SPEED) : 0, 9, dt); me.dist += me.on ? v * dt : 0; if (me.dist > 4.6) { me.dist = 0; SND.step(.45); } me.bob += v * dt * .72; me.land = damp(me.land, 0, 7, dt); me.eye = damp(me.eye, me.y + EYE - me.land * .9, me.y + EYE > me.eye ? 15 : 22, dt);
 }

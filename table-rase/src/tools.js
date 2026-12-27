@@ -13,14 +13,14 @@ export const cd = {}, cdOf = id => { const t = tool(id); return !t.cd ? 0 : t.cd
 
 /* ---------- une brique saute ---------- */
 let pend = new Uint8Array(0), niv = 0; const WQ = []; export const stats = { n: 0, z: 0 }, C = { seisme: 0, pluie: 0, foudre: 0, dozer: 0, radar: 0, fev: 0 };
-export function resetPlay() { pend = new Uint8Array(g.n); WQ.length = 0; for (const k in cd) delete cd[k]; ACT.length = 0; stats.n = stats.z = 0; for (const k in C) C[k] = 0; niv = niveau(); G.fev = 0; G.combo = G.comboT = G.comboMax = 0; stopTool(); hide(); bots.length = 0; }
+export function resetPlay() { endActs(); if (G.fev > 0) emit('fievre', false); pend = new Uint8Array(g.n); WQ.length = 0; for (const k in cd) delete cd[k]; stats.n = stats.z = 0; for (const k in C) C[k] = 0; niv = niveau(); G.fev = 0; G.combo = G.comboT = G.comboMax = 0; stopTool(); bots.length = 0; }
 const hide = () => { for (const m of [mdl.main, ...mdl.billes, ...mdl.tornades, mdl.trou, ...mdl.sticks]) m.visible = false; };
-export function gain(v) { if (G.mode !== 'play') return 0; v *= FX.or(); save.coins += v; save.total += v; return v; }
+export function gain(v) { if (G.mode === 'title') return 0; v *= FX.or(); save.coins += v; save.total += v; return v; }
 /** Presque vide : les dernières briques d'une parcelle partent en chaîne. */
 export const presque = s => s.left > 0 && s.left <= Math.max(14, s.n * .025);
 /** Fait sauter la brique i. o : pow (puissance), force (passe outre la dureté), mode/ref (aspirée), soft, life. */
 export function smash(i, vx, vy, vz, o = {}) {
-  if (g.st[i] === 2) return false; let k = g.kind[i]; const x = cx(i), y = cy(i) + .6, z = cz(i), jeu = G.mode === 'play';
+  if (g.st[i] === 2) return false; let k = g.kind[i]; const x = cx(i), y = cy(i) + .6, z = cz(i), jeu = G.mode !== 'title'; // une explosion qui finit pendant la fête compte aussi
   if (k === K.DUR && (o.pow || 1) < 2 && !o.force && !sk('dur')) { if (!o.mute && (G.t - (smash.tk || 0) > .09)) { smash.tk = G.t; SND.tink(pan(x, z)); chips(x, y + .6, z, 3, [1, .9, .5], 7, 6); buzz(4); emit('hard'); } return false; }
   if (jeu && k === K.N && sk('filon') && Math.random() < sk('filon') / 400) k = K.OR;
   take(i); if (!o.bot) { G.combo++; G.comboT = FX.serie(); if (G.combo > G.comboMax) G.comboMax = G.combo; } stats.n++; if (jeu) save.n++; const v = gain((k === K.OR ? 20 : 1) * (o.bot ? 1 : FX.mult()));
@@ -28,7 +28,7 @@ export function smash(i, vx, vy, vz, o = {}) {
   SND.pop(G.combo, pan(x, z), o.soft ?? 1); if (!o.bot) buzz(o.bz ?? 7); if (!o.few || Math.random() < .3) chips(x, y, z, o.few ? 1 : 2, colorOf(i), 7, 8);
   if (k === K.OR) { SND.gold(pan(x, z)); ring(x, y, z, 5, 0xffd23f, .5); glow(x, y + 1, z, 5, 0xffb020, .22); chips(x, y, z, 12, [1, .65, .08], 10, 13); if (!o.bot) vib('or'); emit('gold', { x, y, z, v }); }
   else if (k === K.BOMBE) later(.09, (x, z) => boom(x, y, z, 6.4, { k: .8 }), x, z); else if (k === K.PRISME) prism(g.col[i], x, y, z);
-  if (!jeu) return true; const S = slotOf(i); if (presque(S)) later(.055, (x, z) => chain(S, x, z), x, z);
+  if (!jeu) return true; const S = slotOf(i); if (presque(S)) { const k = S.k; later(.055, (x, z) => { if (S.k === k) chain(S, x, z); }, x, z); }
   if (!o.fall && !o.bot) { const q = Math.random; if (!o.mute && q() < sk('ricochet') * .03) later(.06, (x, z) => rico(x, y, z, 0), x, z); if (k === K.N && sk('explosif') && q() < sk('explosif') / 700) later(.12, (x, z) => boom(x, y, z, 4.6, { k: .55 }), x, z); if (sk('couleur') && q() < sk('couleur') / 3000) prism(g.col[i], x, y, z); }
   return true;
 }
@@ -40,7 +40,8 @@ const soon = (i, t, vx, vy, vz, o) => { if (pend[i]) return; pend[i] = 1; WQ.pus
 /** Range bille, tornade et compagnie. */
 export function endActs() { for (const a of ACT) { a.dead = true; a.L?.stop?.(.4); if (a.ref) a.ref.dead = true; if (cd[a.id] > 1e8) cd[a.id] = cdOf(a.id); } ACT.length = 0; hide(); }
 /* La fenêtre glisse : une parcelle s'en va, le reste change de coordonnées. */
-on('leave', S => { for (let k = WQ.length - 1; k >= 0; k--) if (slotOf(WQ[k].i) === S) { const i = WQ[k].i; WQ[k] = WQ[WQ.length - 1]; WQ.pop(); if (g.st[i] !== 2) { take(i); save.n++; gain(1); } } pend.fill(0, S.s * g.CAP, (S.s + 1) * g.CAP); for (const b of bots) if (b.i >= 0 && slotOf(b.i) === S) b.i = -1; });
+const perd = i => { if (g.st[i] !== 2) { take(i); save.n++; gain(1); } };
+on('leave', S => { for (let k = WQ.length - 1; k >= 0; k--) if (slotOf(WQ[k].i) === S) { const i = WQ[k].i; WQ[k] = WQ[WQ.length - 1]; WQ.pop(); perd(i); } support(L => L.forEach(perd)); pend.fill(0, S.s * g.CAP, (S.s + 1) * g.CAP); for (const b of bots) if (b.i >= 0 && slotOf(b.i) === S) b.i = -1; });
 on('shift', d => { const S = new Set(), f = o => { if (!o || S.has(o)) return; S.add(o); o.x -= d.x; o.z -= d.z; }; for (const a of ACT) { f(a); f(a.ref); f(a.m); if (Array.isArray(a.S)) for (const s of a.S) { f(s); f(s.m); } } f(ref); f(P.h); f(P.lh); for (const b of bots) f(b); });
 export const busy = () => WQ.length > 0 || ACT.length > 0;
 function runWQ() { for (let k = WQ.length - 1; k >= 0; k--) { const w = WQ[k]; if (w.t > G.t) continue; WQ[k] = WQ[WQ.length - 1]; WQ.pop(); pend[w.i] = 0; smash(w.i, w.vx, w.vy, w.vz, w.o); } }
@@ -89,7 +90,7 @@ const DO = {
     U.uF.value.set(h.x + dx * 2, h.z + dz * 2, w * .6, .3); if (n > 5 && G.t - (this.t || 0) > .12) { this.t = G.t; SND.smp('impactGeneric_light_00' + (Math.random() < .5 ? 0 : 3), .3, rand(.7, .9), pan(h.x, h.z)); shake(.2); vib('pelle'); } }, get still() { return .36 * FX.cadence(); }, step: 2.4 },
   marteau: { down() { this.t = 0; this.tick(0); }, tick(dt) { // frappe tout de suite, puis en rythme
     this.t -= dt; if (this.t <= 0 && P.down) { this.t = .48 * FX.cadence() * (evo('marteau') ? .42 : 1); const h = P.h ? { ...P.h } : null; swing('marteau'); SND.whoosh(.16, 1.5); if (h) later(evo('marteau') ? .05 : .1, (x, z) => this.slam({ ...h, x, z }), h.x, h.z); } },
-    slam(h0) { const h = P.down && P.h ? P.h : h0, r = size.marteau() * crit(h.x, h.y, h.z), x = h.x + h.nx * r * .15, z = h.z + h.nz * r * .15, y = h.i >= 0 ? h.y : 0; let n = 0;
+    slam(h0) { const h = P.down && P.h && save.cur === 'marteau' ? P.h : h0, r = size.marteau() * crit(h.x, h.y, h.z), x = h.x + h.nx * r * .15, z = h.z + h.nz * r * .15, y = h.i >= 0 ? h.y : 0; let n = 0;
       ball(x, y + r * .12 * h.ny, z, r * 1.06, (i, d) => { const dx = cx(i) - x, dz = cz(i) - z, l = Math.hypot(dx, dz) || 1, f = (1.1 - d / r) * 16 + 5; n++; soon(i, d * .008, dx / l * f, rand(9, 19) * (1.15 - d / r * .5), dz / l * f, { pow: 2, few: 1, bz: 0, spin: 13 }); });
       wave(x, z, 1.25); ring(x, y, z, r * 1.7, 0xffffff, .42); chips(x, y, z, 14, [1, 1, 1], 14, 12); shake(evo('marteau') ? .3 : .46); cam.kick = evo('marteau') ? .5 : 1; G.hit = evo('marteau') ? .015 : .045; SND.hammer(n ? 1 : .6, pan(x, z)); vib('marteau');
       for (let q = 1; q <= lv('marteau', 1); q++) later(q * .13, (x, z) => { const R = r + q * 1.35; wave(x, z, .7); ring(x, y, z, R * 1.25, 0xffcb05, .4, .7); SND.thud(.8, pan(x, z)); shake(.22); disc(x, z, R, 1, (i, d) => { if (d > R - 1.9) { const dx = cx(i) - x, dz = cz(i) - z, l = Math.hypot(dx, dz) || 1; soon(i, rand(.05), dx / l * 9, rand(10, 16), dz / l * 9, { pow: 2, few: 1, bz: 0 }); } }); }, x, z); } },
@@ -135,9 +136,9 @@ const LIVE = {
 
 /* ---------- robots ---------- */
 const bots = []; function runBots(dt) {
-  const [nb] = save.rob; while (bots.length < nb && G.mode === 'play') { const a = bots.length * 2.1; bots.push({ x: me.x + Math.cos(a) * 5, z: me.z + Math.sin(a) * 5, y: me.y + 14, i: -1, r: 0, w: rand(.4) }); }
+  if (G.mode !== 'play') { for (const m of mdl.bots) m.visible = false; return; } const [nb] = save.rob; while (bots.length < nb) { const a = bots.length * 2.1; bots.push({ x: me.x + Math.cos(a) * 5, z: me.z + Math.sin(a) * 5, y: me.y + 14, i: -1, r: 0, w: rand(.4) }); }
   bots.forEach((b, n) => {
-    const m = mdl.bots[n]; m.visible = G.mode === 'play'; b.w -= dt; if (Math.hypot(b.x - me.x, b.z - me.z) > 42) { const a = rand(6.28); b.x = me.x + Math.cos(a) * 7; b.z = me.z + Math.sin(a) * 7; b.y = me.y + 14; b.i = -1; }
+    const m = mdl.bots[n]; m.visible = true; b.w -= dt; if (Math.hypot(b.x - me.x, b.z - me.z) > 42) { const a = rand(6.28); b.x = me.x + Math.cos(a) * 7; b.z = me.z + Math.sin(a) * 7; b.y = me.y + 14; b.i = -1; }
     if (b.i < 0 || g.st[b.i] === 2) { b.i = -1; if (b.w <= 0) { b.w = .1; b.i = nearest(b.x, b.z, i => g.kind[i] !== K.DUR && (i * 7919 + n * 131) % 3 > 0 && !bots.some(q => q !== b && q.i === i), 24); } }
     if (b.i >= 0) { const dx = cx(b.i) - b.x, dz = cz(b.i) - b.z, d = Math.hypot(dx, dz), k = FX.robot(), v = 6 * k; let q = Math.atan2(dx, dz) - b.r; q = Math.atan2(Math.sin(q), Math.cos(q)); b.r += q * Math.min(1, dt * 12); if (d > .8) { const s = Math.min(d, v * dt); b.x += dx / d * s; b.z += dz / d * s; } else if (b.w <= 0) { b.w = .5 / k; b.h = 1; const o = { few: 1, soft: .4, bz: 0, bot: 1 }, x = cx(b.i), y = cy(b.i) + .6, z = cz(b.i); let e = save.rob[2]; smash(b.i, rand(-3, 3), rand(10, 15), rand(-3, 3), o); if (e) ball(x, y, z, 2.4, i => { if (e > 0 && g.kind[i] !== K.DUR && smash(i, rand(-3, 3), rand(10, 15), rand(-3, 3), o)) e--; }); b.i = -1; } }
     b.h = damp(b.h || 0, 0, 9, dt); b.y = damp(b.y, Math.max(0, topAt(b.x, b.z)) * BH, 14, dt); m.position.set(b.x, b.y + Math.abs(Math.sin(G.t * 11 + n)) * .16, b.z); m.rotation.set(b.h * .5, b.r, Math.sin(G.t * 11 + n) * .06); m.scale.setScalar(1.15);
@@ -159,11 +160,11 @@ function passifs(dt) {
 }
 
 /* ---------- carreaux propres ---------- */
-g.onBare = (x, z) => { const k = zoneOf(x, z); if (--zones.left[k]) return; zoneClean(k); stats.z++; if (G.mode !== 'play') return; const [a, b] = zoneMid(k), v = gain(25 * FX.propre()); SND.zone(stats.z); vib('or'); ring(a, .1, b, zones.s, 0xffffff, .6, .7); emit('zone', { x: a, z: b, v }); };
+g.onBare = (x, z) => { const k = zoneOf(x, z); if (--zones.left[k]) return; zoneClean(k); stats.z++; if (G.mode === 'title') return; const [a, b] = zoneMid(k), v = gain(25 * FX.propre()); SND.zone(stats.z); vib('or'); ring(a, .1, b, zones.s, 0xffffff, .6, .7); emit('zone', { x: a, z: b, v }); };
 
 /* ---------- à chaque image ---------- */
 export function update(dt) {
-  runWQ(); if (G.comboT > 0 && (G.comboT -= dt) <= 0) { emit('combo', G.combo); G.combo = 0; } for (const k in cd) if (cd[k] > 0 && cd[k] < 1e8) { cd[k] -= dt; if (cd[k] <= 0) { buzz(12, 0); emit('ready', k); } } if (G.mode === 'play') { save.t += G.rdt; passifs(dt); }
+  runWQ(); if (G.mode === 'play' && G.comboT > 0 && (G.comboT -= dt) <= 0) { emit('combo', G.combo); G.combo = 0; } for (const k in cd) if (cd[k] > 0 && cd[k] < 1e8) { cd[k] -= dt; if (cd[k] <= 0) { buzz(12, 0); emit('ready', k); } } if (G.mode === 'play') { save.t += G.rdt; passifs(dt); }
   U.uF.value.w *= Math.exp(-12 * dt); const id = G.mode === 'title' ? 'main' : save.cur, T = DO[id];
   if (P.down && dt > 0) { // entre deux images, on échantillonne tout l'arc balayé par le regard ou le doigt
     P.t += dt; const r = rayAt(P.sx, P.sy), a = DD.x, b = DD.y, c = DD.z, e = r.direction, w = Math.acos(clamp(a * e.x + b * e.y + c * e.z, -1, 1)), n = clamp(Math.ceil(w / (G.mode === 'title' ? .014 : .05)), 1, 14); O.x = r.origin.x; O.y = r.origin.y; O.z = r.origin.z; const ex = e.x, ey = e.y, ez = e.z; P.still += dt; let got = null;

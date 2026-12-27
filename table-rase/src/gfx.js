@@ -216,7 +216,7 @@ function updFX(dt) {
   if (bz.visible) { bT += dt; bz.material.opacity = bT < .06 || (bT > .1 && bT < .2) ? 1 : .15; if (bT > .24) bz.visible = false; }
   for (const o of glows) if (o.visible) { const d = o.userData; d.t += dt; const k = d.t / d.l; if (k >= 1) { o.visible = false; continue; } o.scale.setScalar(d.r * (.7 + k * .6)); o.material.opacity = (1 - k) ** 1.5; }
 }
-export const clearFX = () => { PT.length = 0; for (const o of [...rings, ...glows]) o.visible = false; for (const w of U.uW.value) w.set(0, 0, 99, 0); };
+export const clearFX = () => { PT.length = 0; bz.visible = false; for (const o of [...rings, ...glows]) o.visible = false; for (const w of U.uW.value) w.set(0, 0, 99, 0); };
 export const glowMap = () => glowT;
 
 /* ---------- démarrage, taille, qualité ---------- */

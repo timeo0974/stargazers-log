@@ -3,7 +3,7 @@ import { G, save, store, num, court, on, emit, clamp, damp, later } from './stat
 import { g } from './grid.js';
 import { view, toScreen, eye } from './gfx.js';
 import { me } from './player.js';
-import { cd, cdOf, P, stopTool, inReach, ready } from './tools.js';
+import { cd, cdOf, P, stopTool, inReach, ready, press } from './tools.js';
 import { TOOLS, tool, own, lv, upCost, evoCost, FX, niveau, seuil, points, NIV, ALB } from './progres.js';
 import { target } from './loose.js';
 import { M } from './monde.js';
@@ -21,11 +21,11 @@ const say = t => t.replace('%', tch ? 'le gros bouton' : 'le clic'); const btn =
   TOOLS.forEach((t, i) => { const b = el('button', 'tool', `<i class="fill"></i><img alt="" data-t="${t.id}" src="${img[t.id]}"><span class="cost"></span><i class="cd"></i>`); b.onclick = () => pickTool(t.id); toc(b); dock.append(b); btn[t.id] = b; });
   $('bmenu').onclick = () => openSheet('atelier'); $('niv').onclick = () => openSheet('arbre'); $('play').onclick = () => acts.start(); $('next').onclick = () => { SND.click(); acts.next(); }; $('find').onclick = () => { SND.click(); acts.find(); }; for (const k of ['bmenu', 'niv', 'play', 'next', 'find']) toc($(k)); MENU.initMenu(a, img, () => refresh());
   const m = $('mini'); m.width = MW; m.height = MD; mctx = m.getContext('2d'); mdata = mctx.createImageData(MW, MD); m.onpointerdown = e => { e.preventDefault(); SND.init(); if (G.mode !== 'play') return; const r = m.getBoundingClientRect(); save.seen.map = 1; vib('tap'); acts.hop(me.x + ((e.clientX - r.left) / r.width - .5) * MW, me.z + ((e.clientY - r.top) / r.height - .5) * MD); };
-  tch = matchMedia('(pointer:coarse)').matches; document.body.classList.toggle('pc', !tch);
+  tch = matchMedia('(pointer:coarse)').matches; document.body.classList.toggle('pc', !tch); if (!tch) $('title').firstElementChild.textContent = 'Casse le mur avec ta souris';
   refresh(); 
 }
 export function pickTool(id) {
-  SND.init(); const t = tool(id); if (own(id)) { if (save.cur !== id) { stopTool(); save.cur = id; SND.click(); refresh(); hint(); } return; } const nx = TOOLS.find(q => !own(q.id)); if (nx !== t) { SND.nope(); vib('non'); banner('', `Débloque d’abord ${nx.name.toLowerCase()}`, 1.4); return; }
+  SND.init(); const tenu = P.down; const t = tool(id); if (own(id)) { if (save.cur !== id) { stopTool(); save.cur = id; SND.click(); refresh(); hint(); if (tenu && ready(id)) press(P.sx, P.sy); } return; } const nx = TOOLS.find(q => !own(q.id)); if (nx !== t) { SND.nope(); vib('non'); banner('', `Débloque d’abord ${nx.name.toLowerCase()}`, 1.4); return; }
   if (save.coins < t.cost) { SND.nope(); vib('non'); banner('', `Encore ${court(Math.ceil(t.cost - save.coins))} tenons pour ${t.name.toLowerCase()}`, 1.4); return; } save.coins -= t.cost; save.tools[id] = [0, 0]; stopTool(); save.cur = id; SND.tool(); vib('outil'); banner(t.name, say(t.hint), 2.6); refresh(); store(); emit('bought', id);
 }
 function chip(n, l, c, f, cls = '') { const ok = c !== null && save.coins >= c, b = el('button', 'chip ' + cls + (c === null ? ' max' : ok ? ' ok' : ''), `<b>${n}</b><span class="cost">${c === null ? (cls ? 'Acquise' : 'Au maximum') : STUD + court(c)}</span><span class="lv">${c === null ? '' : l}</span>`); b.setAttribute('aria-label', `${n}, ${l}, ${c === null ? 'au maximum' : num(c) + ' tenons'}`); b.onclick = () => { if (c === null || save.coins < c) { SND.nope(); vib('non'); return; } save.coins -= c; f(); SND.buy(); vib('achat'); refresh(); store(); }; return toc(b); }
@@ -76,6 +76,6 @@ export function mode(m) { show($('hud'), m === 'play' || m === 'intro'); show($(
 export const showFind = v => show($('find'), v);
 /** Flèche autour du viseur, vers une brique hors champ. */
 export function arrow(x, y, z) { const a = $('arrow'); let on = false; if (x !== null && G.mode === 'play') { const s = toScreen(x, y, z); if (!s.in || Math.abs(s.nx) > .9 || Math.abs(s.ny) > .75) { on = true; const dx = x - eye.x, dz = z - eye.z, r = dx * eye.rx + dz * eye.rz, l = Math.hypot(eye.rx, eye.rz), f = dx * eye.rz - dz * eye.rx, w = Math.atan2(r / l, f / l); set(a, 'ar', `rotate(${(w * 57.3).toFixed(0)}deg)`); } } if (last.ao !== on) { last.ao = on; a.classList.toggle('on', on); } }
-export function winUI({ d, v }) { const D = DESSINS[d]; $('wd').textContent = DRAW[D.dessin].name; $('ws').innerHTML = [['Tenons', '+' + num(v)], ['Pour toujours', `+${ALB} % de tenons`]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join(''); mode('winui'); }
+export function winUI({ d, v }) { const D = DESSINS[d]; $('wd').textContent = DRAW[D.dessin].name; $('ws').innerHTML = [['Tenons', '+' + num(v)], ['Pour toujours', `+${ALB} % de tenons`]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join(''); mode('winui'); if (!tch) $('next').focus(); }
 
 export const sheetOpen = MENU.ouverte, openSheet = t => { MENU.ouvrir(t); }, closeSheet = MENU.fermer;

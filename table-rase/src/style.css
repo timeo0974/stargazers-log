@@ -192,7 +192,7 @@ h1,h2,#cn,#pc,#combo b,.brick,#ban b,.cost{font-family:"Bagel Fat One",Figtree,s
 /* Téléphone couché (iPhone 15 : 852 × 393, 852 × 343 ou 734 × 343) : la vue reste dégagée, rien sous l'encoche */
 @media (orientation:landscape) and (max-height:480px){
   #low{bottom:max(.4rem,calc(var(--b) - 8px));gap:.5rem}#pad{bottom:max(1rem,calc(var(--b) - 2px))}#stick{top:calc(100% - 4.6rem - max(.4rem,calc(var(--b) - 6px)))}#dock{max-width:min(max(25rem,398px),calc(100vw - 17.6rem - var(--l) - var(--r)))}#chips{max-width:min(28rem,calc(100vw - 20rem - var(--l) - var(--r)))}.chip{flex:0 1 9.2rem}.chip:not(.ok),#find:not([hidden])~#low #chips{display:none}#find{bottom:calc(max(4.8rem,72px) + max(.4rem,calc(var(--b) - 8px)));min-height:44px;padding:.5em 1.1em}
-  #prog{position:absolute;left:50%;width:17rem;transform:translateX(-50%)}#hint{max-width:25rem}#ban{top:15%}#combo{top:calc(7.45rem + var(--t))}#combo b{font-size:2.05rem}#combo span{font-size:max(.85rem,12px)}
+  #prog{position:absolute;left:50%;width:17rem;transform:translateX(-50%)}#hint{max-width:25rem}#ban{top:calc(4.45rem + var(--t))}#ban b{font-size:1.9rem;text-shadow:0 3px 0 #1c1733cc}#ban span{margin-top:.3rem}#combo{top:calc(7.45rem + var(--t))}#combo b{font-size:2.05rem}#combo span{font-size:max(.85rem,12px)}
   #wn,#pc,.chip,.chip .lv,.tool .cost{font-size:max(.82rem,12px)}#niv{font-size:max(.86rem,12px)}
   #sheet .in{padding-bottom:calc(.7rem + var(--b))}#sheet .in>header{padding-bottom:.5rem}
   .arbre{display:grid;grid-template-columns:1fr 13.4rem;grid-template-rows:auto 1fr;gap:.55rem 1.4rem}
