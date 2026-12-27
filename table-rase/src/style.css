@@ -42,6 +42,8 @@ h1,h2,#cn,#pc,#combo b,.brick,#ban b,.cost{font-family:"Bagel Fat One",Figtree,s
 #niv.up{animation:slam .35s cubic-bezier(.2,1.6,.4,1)}
 #bmenu{position:relative}
 #bmenu.pt::after{content:"";position:absolute;right:-.3rem;top:-.3rem;width:.95rem;height:.95rem;border-radius:50%;background:var(--red)}
+/* chaque zone garde ses calques pour elle : celui du jeu ne doit jamais passer devant un bouton ou le menu */
+#app,#hud,#title,#win,#sheet,button{isolation:isolate}
 .toc{position:absolute;inset:0;display:block;cursor:inherit;touch-action:inherit;z-index:3}.toc input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}
 #app .toc{touch-action:none}
 /* Fièvre : le cadre chauffe */

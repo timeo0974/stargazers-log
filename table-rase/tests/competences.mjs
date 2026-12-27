@@ -6,7 +6,7 @@ await a.ev(() => { window.MOTS = []; const b = document.getElementById('ban'); n
 const D = (id, r, o) => a.ev(([id, r, o]) => duel(id, r, o), [id, r, o]);
 const plus = async (id, r, o, k = 0, m = 1.05) => { let A = 0, Z = 0; for (const s of o?.g || [5, 9, 14, 23]) { const [x, y] = await D(id, r, { ...o, s }); A += x[k]; Z += y[k]; } ok(id, Z > A * m, `${A} → ${Z} ${k ? 'tenons' : 'briques'}`); };
 const T = { force: async () => {
-  await plus('poigne', 3); await plus('cadence', 3, { outil: 'marteau' }); await plus('critique', 3, { t: 500, g: [5, 9, 14, 23, 31, 47, 52, 66] });
+  await plus('poigne', 3); await plus('cadence', 3, { outil: 'marteau' }); const c = await a.ev(() => ['ville', 'chateau', 'bonbon'].reduce((o, B) => { [.5, .01].forEach((v, k) => { poser({ cur: 'marteau', tools: { main: [2, 1], marteau: [2, 0] }, sk: { critique: 3 } }, B, 5); TR.me.pitch = -.25; TR.step(5); const n = TR.save.n, R = Math.random; TR.T.press(...mid()); TR.step(1); TR.T.release(); Math.random = () => v; TR.step(12); Math.random = R; TR.step(60); o[k] += TR.save.n - n; }); return o; }, [0, 0])); ok('critique', c[1] > c[0] * 1.8, c.join(' → ') + ' briques : un coup ordinaire, puis le même en critique');
   const d = v => a.ev(v => { poser({ sk: v ? { dur: 1 } : {}, tools: { main: [6, 0] } }, 'chateau'); let i = -1; TR.eachVisible(j => { if (TR.g.kind[j] === 4 && i < 0) i = j; }); return i < 0 ? 'aucune' : TR.T.smash(i, 0, 9, 0); }, v); const [x, y] = [await d(0), await d(1)]; ok('dur', x === false && y === true, `acier avec la main : ${x} → ${y}`);
   const r = await a.ev(() => { TR.save.sk = {}; const o = TR.T.cdOf('bille'); TR.save.sk = { recharge: 3 }; return [o, TR.T.cdOf('bille')]; }); ok('recharge', r[1] < r[0] * .75, r.join(' → ') + ' s');
   const s = await a.ev(async () => { MOTS.length = 0; duel('seisme', 1, { t: 2400 }); await 0; return MOTS.filter(m => /Séisme/.test(m)).length; }); ok('seisme', s >= 1, s + ' secousse(s) en 40 s'); },
@@ -22,4 +22,4 @@ chaos: async () => {
   await plus('ricochet', 3, { t: 500 }); await plus('explosif', 3, { t: 900, g: [5, 9, 14, 23, 31, 47] }); await plus('foudre', 3, { t: 900 }); await plus('couleur', 2, { t: 900, tools: { pelle: [6, 2] } });
   const c = await a.ev(() => [{}, { chef: 3 }].map(sk => { poser({ rob: [4, 1, 0], sk }); const n = TR.save.n; TR.step(900); return TR.save.n - n; })); ok('chef', c[1] > c[0] * 1.3, c.join(' → ') + ' briques par les robots');
   const f = await a.ev(async () => { MOTS.length = 0; duel('fievre', 1, { t: 1500, outil: 'marteau', tools: { marteau: [8, 3] } }); await 0; return [MOTS.filter(m => /Fièvre/.test(m)).length, TR.G.comboMax]; }); ok('fievre', f[0] >= 1, `${f[0]} fièvre(s), série max ${f[1]}`); } };
-for (const b of B) await T[b](); console.log(bad ? bad + ' ÉCHEC(S)' : 'tout passe'); await a.end();
+for (const b of B) await T[b](); console.log(bad ? bad + ' ÉCHEC(S)' : 'tout passe'); process.exitCode = bad ? 1 : 0; await a.end();

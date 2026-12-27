@@ -57,7 +57,8 @@ node tests/monde.mjs glisse                 # la fenêtre glisse sans erreur (au
 node tests/competences.mjs force            # effet mesuré de chaque compétence (butin, corps, chaos)
 node tests/ameliorations.mjs main pelle     # effet mesuré de chaque amélioration et évolution (aussi : eq, rob)
 node tests/vibre.mjs                        # vibrations : Android, iPhone imité, réglage « Non »
-node tests/tactile.mjs p                    # vrais événements tactiles (p portrait, l paysage, i iPhone 15 couché)
+node tests/tactile.mjs p                    # vrais événements tactiles (p portrait, l paysage, i iPhone 15 couché ; ajouter « iphone » pour les calques à vibrations)
+node tests/dessus.mjs                       # iPhone : rien d'invisible devant les boutons, chaque bouton répond
 node tests/iphone.mjs                       # iPhone 15 couché : six tailles réelles, encoche, chevauchements, textes d'au moins 12 px
 node tests/rotation.mjs                     # iPhone 15 : rotation en jeu, encoche non signalée, fiches de l'arbre, ciel
 node tests/pc.mjs                           # souris et clavier, avec et sans capture

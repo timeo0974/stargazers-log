@@ -1,10 +1,10 @@
 // Le singe : joue n'importe comment, avec tout débloqué, et vérifie les comptes du monde après chaque série de gestes.
 // node tests/singe.mjs [graines séparées par des virgules] [tours]
-import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url'; import { dirname } from 'node:path';
+import { IPHONE } from './lib.mjs'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url'; import { dirname } from 'node:path';
 const { chromium } = createRequire('/opt/pw-browsers/')('playwright'), root = dirname(dirname(fileURLToPath(import.meta.url))), G = (process.argv[2] || '1,2,3,4').split(',').map(Number), N = +process.argv[3] || 60;
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); let rate = 0;
 await Promise.all(G.map(async seed => {
-  const c = await b.newContext({ viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true }), p = await c.newPage(), log = []; p.on('pageerror', e => log.push('EXC ' + (e.stack || e).split('\n').slice(0, 3).join(' | '))); p.on('console', m => m.type() === 'error' && log.push(m.text()));
+  const c = await b.newContext({ viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true, userAgent: IPHONE }), p = await c.newPage(), log = []; p.on('pageerror', e => log.push('EXC ' + (e.stack || e).split('\n').slice(0, 3).join(' | '))); p.on('console', m => m.type() === 'error' && log.push(m.text()));
   await p.goto('file://' + root + '/TABLE-RASE.html?test&w=' + ['jardin', 'ville', 'volcan', 'chateau', 'lune', 'bonbon', 'neige', 'tapis'][seed % 8]); await p.waitForFunction(() => window.TR?.G.mode === 'intro' || window.TR?.G.mode === 'play');
   const r = await p.evaluate(([seed, N]) => {
     let s = seed * 7919; const R = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, { G, g, T, PR, me, UI, P1, MO, M, X, save } = TR, bad = {}, dit = (k, v) => { (bad[k] ||= []).push(v); };

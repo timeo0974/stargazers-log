@@ -1,8 +1,10 @@
 // Outils de test : ouvre le jeu dans Chromium, avance image par image, prend des captures.
 import { createRequire } from 'node:module'; import path from 'node:path'; import fs from 'node:fs';
 const { chromium } = createRequire('/opt/pw-browsers/')('playwright'); export const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..'), tmp = path.join(root, '.tmp'); fs.mkdirSync(tmp, { recursive: true });
-export async function open(q = 'test', { save, w = 390, h = 844, dpr = 1, touch = true } = {}) {
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] }), c = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr, hasTouch: touch, isMobile: touch }), p = await c.newPage(), log = [];
+/** Se présenter comme un iPhone : le jeu pose alors ses calques à vibrations. Sans cela, on ne teste que la taille. */
+export const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Claude/1.0';
+export async function open(q = 'test', { save, w = 390, h = 844, dpr = 1, touch = true, ua } = {}) {
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] }), c = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr, hasTouch: touch, isMobile: touch, ...(ua ? { userAgent: ua } : {}) }), p = await c.newPage(), log = [];
   p.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|GL Driver/.test(m.text())) log.push(m.type() + ' ' + m.text().slice(0, 900)); }); p.on('pageerror', e => log.push('EXC ' + e.stack.slice(0, 700))); p.on('request', r => { if (/^https?:/.test(r.url())) log.push('RÉSEAU ' + r.url()); });
   // Sauvegarde de départ : posée depuis une page vide. (L'écrire avant le document fait parfois perdre tout le stockage à Chromium en file://.)
   if (save) { fs.writeFileSync(tmp + '/vide.html', '<!DOCTYPE html><title>vide</title>'); await p.goto('file://' + tmp + '/vide.html'); await p.evaluate(s => localStorage.setItem('tablerase.v2', s), JSON.stringify({ v: 2, ...save })); }

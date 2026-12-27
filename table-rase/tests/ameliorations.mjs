@@ -10,4 +10,4 @@ for (const id of ids) {
   for (const k of [0, 1]) { const L = [0, 0]; L[k] = t.u[k][1]; if (id === 'trou' && k) { const r = await a.ev(L => { const o = TR.T.cdOf('trou'); TR.save.tools.trou = L; return [o, TR.T.cdOf('trou')]; }, L); dit('trou Recharge (secondes)', +r[1].toFixed(1), +r[0].toFixed(1)); continue; } dit(id + ' ' + t.u[k][0], base, await a.ev(([id, L]) => geste(id, { tools: { [id]: L } }), [id, L])); }
   dit(id + ' évolution ' + t.e, base, await a.ev(id => geste(id, { tools: { [id]: [0, 0] }, evo: { [id]: 1 } }), id));
 }
-console.log(bad ? bad + ' ÉCHEC(S)' : 'tout passe'); await a.end();
+console.log(bad ? bad + ' ÉCHEC(S)' : 'tout passe'); process.exitCode = bad ? 1 : 0; await a.end();
