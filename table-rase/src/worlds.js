@@ -5,15 +5,15 @@ import { TYPES, BH, K } from './grid.js';
 import { OBJ, SIL } from './objets.js';
 export const PW = 48, PD = 32, WH = 48, NPX = 24576, NPZ = 24576, RW = PW * 3, RD = PD * 3, SOUS = 3; // SOUS : strates de couleur sous le décor
 export const wrap = (v, n) => ((v % n) + n) % n;
-/** Briques dans tout le monde : moyenne mesurée sur un grand échantillon de parcelles (tests/count.mjs) fois le nombre de parcelles. */
+/** Blocs dans tout le monde : moyenne mesurée sur un grand échantillon de parcelles (tests/count.mjs) fois le nombre de parcelles. */
 export const TOTAL = 2168 * NPX * NPZ;
 
 /* ---------- couleurs, communes à tout le monde ---------- */
-export const C = { rouge: '#e3262e', orange: '#ff7a1a', jaune: '#ffcb05', vert: '#12883f', clair: '#7ac231', bleu: '#1268d6', ciel: '#4fb3f0', nuit: '#1b3a8c', rose: '#ff6fa5', violet: '#7a3fc4', blanc: '#f4f4ef', gris: '#a4abb3', sombre: '#5d666f', noir: '#23262d', brun: '#8a4b25', sable: '#f0cd86', pierre: '#c3bfb4', glace: '#9fe3f5', lave: '#ff4b12', eau: '#1a8fe0', acier: '#6f7c8c', roche: '#4a4e58' };
-export const PAL = Object.entries(C).map(([k, c]) => ({ k, c, dur: k === 'acier' || k === 'roche' ? 1 : 0 })), ID = Object.fromEntries(PAL.map((p, i) => [p.k, i + 1]));
+export const C = { rouge: '#ea1237', orange: '#ff7414', jaune: '#ffdc2a', vert: '#05a05a', clair: '#6bd338', bleu: '#0f62ee', ciel: '#3cbcf7', nuit: '#2038ac', rose: '#ff5fac', violet: '#8c36e6', blanc: '#d2e4ee', gris: '#9cb6c8', sombre: '#4f6680', noir: '#1c2740', brun: '#a34a14', sable: '#ffd080', pierre: '#a5becc', glace: '#8fe2f8', lave: '#ff430a', eau: '#0f90f2', acier: '#5a7594', roche: '#41506c', coeur: '#ffc85a', tnt: '#ff2a1a' }; // coeur, tnt : seulement dans les monuments de l'histoire
+export const PAL = Object.entries(C).map(([k, c]) => ({ k, c, dur: k === 'acier' || k === 'roche' ? 1 : 0, kind: k === 'coeur' ? K.COEUR : k === 'tnt' ? K.BOMBE : 0 })), ID = Object.fromEntries(PAL.map((p, i) => [p.k, i + 1]));
 
 /* ---------- atelier de sculpture ---------- */
-const S = 1.2; // une couche fait 1,2 tenon de haut
+const S = 1.2; // une couche fait 1,2 éclat de haut
 /** Bloc de voxels W × D × H dont le coin est en ox, oz : on y sculpte en coordonnées de région, ce qui dépasse est coupé. */
 function sculpt(W, D, H, ox = 0, oz = 0) {
   const v = new Uint8Array(W * D * H), F = Math.floor, V = {
@@ -21,7 +21,7 @@ function sculpt(W, D, H, ox = 0, oz = 0) {
     keep(x, y, z) { x = F(x) - ox; y = F(y); z = F(z) - oz; const q = x < 0 || y < 0 || z < 0 || x >= W || y >= H || z >= D ? 0 : v[x + W * (z + D * y)]; return q ? PAL[q - 1].k : null; },
     box(x, y, z, w, h, d, c) { const f = typeof c === 'function'; for (let b = 0; b < h; b++) for (let e = 0; e < d; e++) for (let a = 0; a < w; a++) V.set(x + a, y + b, z + e, f ? c(a, b, e) : c); return V; },
     walls(x, y, z, w, h, d, c) { return V.box(x, y, z, w, h, d, (a, b, e) => a === 0 || e === 0 || a === w - 1 || e === d - 1 ? (typeof c === 'function' ? c(a, b, e) : c) : V.keep(x + a, y + b, z + e)); },
-    /** Ellipsoïde : centre en tenons (x, z) et en couches (y). */
+    /** Ellipsoïde : centre en éclats (x, z) et en couches (y). */
     ell(x, y, z, rx, ry, rz, c) { for (let b = F(y - ry / S); b <= y + ry / S; b++) for (let e = F(z - rz); e <= z + rz; e++) for (let a = F(x - rx); a <= x + rx; a++) { const p = (a + .5 - x) / rx, q = (b + .5 - y) * S / ry, s = (e + .5 - z) / rz; if (p * p + q * q + s * s <= 1) V.set(a, b, e, typeof c === 'function' ? c(p, q, s) : c); } return V; },
     cyl(x, y, z, r, h, c, r2 = r) { for (let b = 0; b < h; b++) { const k = r + (r2 - r) * b / Math.max(1, h - 1); for (let e = F(z - k); e <= z + k; e++) for (let a = F(x - k); a <= x + k; a++) { const d = Math.hypot(a + .5 - x, e + .5 - z); if (d <= k) V.set(a, y + b, e, typeof c === 'function' ? c(d / k, b, Math.atan2(e + .5 - z, a + .5 - x)) : c); } } return V; },
   }; return V;
@@ -59,13 +59,35 @@ export const BIO = {
   bonbon: { nom: 'La Confiserie', ciel: ['#ffd3ea', '#ff7fb8'], dessin: 'cupcake', st: ['violet', 'rose', 'blanc'], h: (r, u, v, X, Z) => 2 + n1(X * .06 + 50, Z * .06) * 4, c: (r, u, v, y, n, X, Z) => { const q = Math.floor(n1(X * .1, Z * .1 + 30) * 9); return y < n - 1 ? 'brun' : q % 3 === 0 ? 'blanc' : q % 3 === 1 ? 'rose' : 'violet'; },
     plan(r, R) { semer(r, R, [3, 5], R => { const q = R(); if (q < .45) { const p = 3.4 + R() * 1.8; return [p + 1, 'sucette', p, 6 + (R() * 6 | 0), pick(R, ['rouge', 'violet', 'vert', 'orange', 'ciel'])]; } if (q < .72) { const p = 6 + (R() * 4 | 0); return [p + 1, 'gateau', p, 3 + (R() * 2 | 0)]; } const k = .75 + R() * .4; return [6 * k, 'cornet', k, [pick(R, ['rose', 'blanc', 'clair']), pick(R, ['brun', 'violet', 'jaune'])]]; }); } },
 };
+/* ---------- les monuments de l'histoire, dans les neuf régions du départ ----------
+   r : région autour du départ. o : [objet, x, z, rayon dégagé, sol, ...paramètres]. h : cœurs [x, z, couche au-dessus du sol]. b : ronds dégagés en plus [x, z, rayon]. En éclats dans la région. */
+export const MON = [
+  { r: [0, 0], o: [['lanterne', 72, 40, 7, 'orange']], h: [[72, 40, 3]], b: [[72, 53, 7]] },
+  { r: [1, 0], o: [['cage', 13, 74, 6.5, 'clair', 'ciel'], ['cage', 35, 74, 6.5, 'clair', 'rose'], ['cage', 24, 86, 6.5, 'clair', 'violet']], h: [[13, 74, 5], [35, 74, 5], [24, 86, 5]] },
+  { r: [0, -1], o: [['clocher', 74, 80, 11, 'gris']], h: [[74, 80, 23]] },
+  { r: [-1, -1], o: [['givre', 105, 75, 5, 'blanc', .9], ['givre', 113, 87, 5, 'blanc', .8], ['givre', 121, 73, 5, 'blanc', 1], ['givre', 128, 87, 5, 'blanc', .9, 1], ['givre', 136, 76, 5, 'blanc', .8]], h: [[128, 87, 3]] },
+  { r: [-1, 1], o: [['manege', 120, 16, 14.5, 'violet']], h: [[113, 15, 6], [127, 15, 6], [119, 8, 6], [120, 23, 6]] },
+  { r: [0, 1], o: [['four', 24, 16, 13.5, 'sable']], h: [[24, 16, 3]] },
+  { r: [1, -1], o: [['etoile', 9, 43, 4, 'gris', 6], ['etoile', 24, 38, 4, 'gris', 9], ['etoile', 39, 43, 4, 'gris', 6], ['etoile', 16, 57, 4, 'gris', 4], ['etoile', 33, 57, 4, 'gris', 4]], h: [[9, 43, 9], [24, 38, 12], [39, 43, 9], [16, 57, 7], [33, 57, 7]] },
+  { r: [-1, 0], o: [['souffleur', 63, 80, 12, 'clair']], h: [[84, 80, 4], [68, 76, 2], [68, 83, 2]], b: [[84, 80, 9]] },
+];
 const NOMS = Object.keys(BIO), DEB = [['neige', 'ville', 'lune'], ['chateau', 'tapis', 'jardin'], ['bonbon', 'volcan', 'ville']]; // autour du départ : un échantillon de tout
 export const HOME = [NPX / 2 + 1, NPZ / 2 + 1]; // parcelle centrale de la région de départ
 const regs = new Map();
 /** Décor et objets de la région rx, rz. */
 export function region(rx, rz) {
-  const key = rx * 8192 + rz; let r = regs.get(key); if (r) return r; const ax = rx - (NPX / 6 | 0), az = rz - (NPZ / 6 | 0), seed = hash(rx, rz, 5), R = rng(seed), bio = DEB[az + 1]?.[ax + 1] || NOMS[hash(rx, rz, 11) % NOMS.length]; r = { rx, rz, bio, B: BIO[bio], seed, o: [] }; r.B.plan(r, R); if (regs.size > 700) regs.delete(regs.keys().next().value); regs.set(key, r); return r;
+  const key = rx * 8192 + rz; let r = regs.get(key); if (r) return r; const ax = rx - (NPX / 6 | 0), az = rz - (NPZ / 6 | 0), seed = hash(rx, rz, 5), R = rng(seed), bio = DEB[az + 1]?.[ax + 1] || NOMS[hash(rx, rz, 11) % NOMS.length]; r = { rx, rz, bio, B: BIO[bio], seed, o: [] }; r.B.plan(r, R); monument(r, ax, az); if (regs.size > 700) regs.delete(regs.keys().next().value); regs.set(key, r); return r;
 }
+/** Fait de la place et pose le monument de l'histoire. r.neuf : parcelles qui ne sont plus comme avant l'histoire. */
+function monument(r, ax, az) {
+  const m = MON.find(m => m.r[0] === ax && m.r[1] === az); if (!m) return; r.neuf = new Set(); const note = (x, z, a, b = a) => { for (let j = Math.floor((z - b) / PD); j <= (z + b) / PD; j++) for (let i = Math.floor((x - a) / PW); i <= (x + a) / PW; i++) if (i >= 0 && j >= 0 && i < 3 && j < 3) r.neuf.add(i + 3 * j); };
+  const C = m.o.map(([, x, z, p]) => [x, z, p]); if (m.b) C.push(...m.b); r.o = r.o.filter(o => { let [x, z, p] = [o.x, o.z, o.rad]; if (o.k === 'immeuble') { x += o.a[0] / 2; z += o.a[1] / 2; p = Math.hypot(o.a[0], o.a[1]) / 2; } if (!C.some(([a, b, q]) => Math.hypot(a - x, b - z) < p + q)) return true; note(o.x, o.z, o.rad); return false; });
+  for (const [k, x, z, p, sol, ...a] of m.o) { const y = SOUS + haut(r, x, z); r.o.push({ k: 'socle', x, z, rad: p, a: [p, sol], y, s: 1 }, { k, x, z, rad: k === 'souffleur' ? 29 : p, a, y, s: hash(r.seed, x, z) }); note(x, z, k === 'souffleur' ? 29 : p); } if (m.b) { const o = r.o.at(-1), s = r.o.at(-2).a[1]; for (const [x, z, p] of m.b) { r.o.splice(-1, 0, { k: 'socle', x, z, rad: p, a: [p, s], y: o.y, s: 1 }); note(x, z, p); } }
+}
+/** Les cœurs de l'histoire, chapitre par chapitre : position absolue en éclats, hauteur du bloc en couches. */
+export const coeurs = () => coeurs.L ||= MON.map((m, c) => { const rx = (NPX / 6 | 0) + m.r[0], rz = (NPZ / 6 | 0) + m.r[1], r = region(rx, rz), O = m.o.map(o => r.o.find(q => q.k === o[0] && q.x === o[1] && q.z === o[2])); return m.h.map(([x, z, y], i) => ({ id: c + '.' + i, c, i, x: rx * RW + x, z: rz * RD + z, y: O.reduce((a, b) => Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a).y + y })); });
+/** Adresses des parcelles que l'histoire a changées : une partie d'avant l'histoire doit les reprendre à neuf. */
+export const changees = () => MON.flatMap(m => { const rx = (NPX / 6 | 0) + m.r[0], rz = (NPZ / 6 | 0) + m.r[1]; return [...region(rx, rz).neuf].map(q => key(rx * 3 + q % 3, rz * 3 + (q / 3 | 0))); });
 /** Couches de terrain (sans les strates) en u, v dans la région. Aux frontières, tous les décors rejoignent la même hauteur. */
 function haut(r, u, v) { const X = r.rx * RW + u, Z = r.rz * RD + v, h = r.B.h(r, u, v, X, Z); if (r.B.plat) return h; const e = Math.min(u, RW - 1 - u, v, RD - 1 - v); if (e >= 9) return Math.max(1, Math.round(h)); const k = e / 9, b = 1 + n1(X * .05, Z * .05) * 1.6; return Math.max(1, Math.round(b + (h - b) * k * k * (3 - 2 * k))); }
 export const regionOf = (px, pz) => region(px / 3 | 0, pz / 3 | 0), key = (px, pz) => px + ',' + pz;
@@ -73,9 +95,9 @@ export const regionOf = (px, pz) => region(px / 3 | 0, pz / 3 | 0), key = (px, p
 export const DESSINS = [...NOMS.map(n => ({ dessin: BIO[n].dessin })), ...[0, 1, 2, 3, 4].map(motif => ({ dessin: 'motif', motif }))];
 export const dessinOf = (px, pz) => hash(px, pz, 3) % 3 === 0 || (px === HOME[0] && pz === HOME[1]) ? NOMS.indexOf(regionOf(px, pz).bio) : NOMS.length + hash(px, pz, 4) % 5;
 
-/* ---------- une parcelle en briques ---------- */
+/* ---------- une parcelle en blocs ---------- */
 const BIG = [6, 7, 4, 5, 3, 8, 9, 1, 2, 0], BIGZ = [6, 4, 8, 7, 5, 3, 9, 1, 2, 0], BIGX = [7, 5, 9, 6, 4, 3, 8, 2, 1, 0];
-/** Découpe des voxels en briques, puis repère ce qui est caché, ce qui tient par le côté, et retire ce qui flotte. Avance par petits pas (yield). */
+/** Découpe des voxels en blocs, puis repère ce qui est caché, ce qui tient par le côté, et retire ce qui flotte. Avance par petits pas (yield). */
 function* tile(V, seed, or, bombe, prisme) {
   const { W, D, H, v } = V, A = W * D, R = rng(seed), occ = new Int32Array(A * H), M = 12000, X = new Uint8Array(M), Y = new Uint8Array(M), Z = new Uint8Array(M), T = new Uint8Array(M), CO = new Uint8Array(M); let n = 0;
   const fits = (x, y, z, w, d, c) => { if (x + w > W || z + d > D) return false; for (let b = 0; b < d; b++) for (let a = 0; a < w; a++) { const i = x + a + W * (z + b + D * y); if (v[i] !== c || occ[i]) return false; } return true; };
@@ -90,7 +112,7 @@ function* tile(V, seed, or, bombe, prisme) {
   let m = 0; const lost = g.indexOf(0); if (lost >= 0) { const to = new Int32Array(n + 1); for (let i = 0; i < n; i++) if (g[i]) { X[m] = X[i]; Y[m] = Y[i]; Z[m] = Z[i]; T[m] = T[i]; CO[m] = CO[i]; g[m] = g[i]; to[i + 1] = ++m; } for (let i = 0; i < occ.length; i++) if (occ[i]) occ[i] = to[occ[i]]; n = m; } yield;
   const kind = new Uint8Array(n), side = new Uint8Array(n), st = new Uint8Array(n), bord = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    const r = R(); if (PAL[CO[i]].dur) kind[i] = K.DUR; else if (r < or) kind[i] = K.OR; else if (r < or + bombe) kind[i] = K.BOMBE; else if (r > 1 - prisme && T[i] > 2) kind[i] = K.PRISME; side[i] = g[i] === 2 ? 1 : 0;
+    const r = R(), pk = PAL[CO[i]].kind; if (pk) kind[i] = pk; else if (PAL[CO[i]].dur) kind[i] = K.DUR; else if (r < or) kind[i] = K.OR; else if (r < or + bombe) kind[i] = K.BOMBE; else if (r > 1 - prisme && T[i] > 2) kind[i] = K.PRISME; side[i] = g[i] === 2 ? 1 : 0;
     let see = 0; const [w, d] = TYPES[T[i]], b = X[i] + W * Z[i] + A * Y[i]; for (let e = 0; e < d && !see; e++) for (let a = 0; a < w; a++) { const c = b + a + W * e; if (Y[i] + 1 >= H || !occ[c + A] || (Y[i] > 0 && !occ[c - A])) { see = 1; break; } } if (cote(i, j => { if (!j) see = 1; })) bord[i] = 1; st[i] = see;
   }
   return { n, x: X.slice(0, n), y: Y.slice(0, n), z: Z.slice(0, n), ty: T.slice(0, n), col: CO.slice(0, n), kind, side, st, bord };
@@ -103,7 +125,7 @@ export function* genParcel(px, pz) {
 }
 
 /* ---------- une parcelle vue de loin : gros blocs [x, z, largeur, profondeur, bas, haut, couleur, ombre] ---------- */
-/** pas : taille des blocs du sol en tenons. Les coordonnées partent du coin de la parcelle. rel : hauteurs réelles si la parcelle est entamée. */
+/** pas : taille des blocs du sol en éclats. Les coordonnées partent du coin de la parcelle. rel : hauteurs réelles si la parcelle est entamée. */
 export function farParcel(px, pz, pas, rel) {
   const r = regionOf(px, pz), ox = px % 3 * PW, oz = pz % 3 * PD, out = [], X0 = r.rx * RW, Z0 = r.rz * RD, h = (u, v) => haut(r, Math.min(RW - 1, Math.max(0, Math.floor(u))), Math.min(RD - 1, Math.max(0, Math.floor(v))));
   for (let z = 0; z < PD; z += pas) for (let x = 0; x < PW; x += pas) { const u = Math.floor(ox + x + pas / 2), v = Math.floor(oz + z + pas / 2), n = h(u, v), s = h(u + pas, v + pas * .8) - n; let t = n + SOUS, c = r.B.c(r, u, v, n - 1, n, X0 + u, Z0 + v); if (rel) { let m = 0; for (let b = 0; b < pas; b++) for (let a = 0; a < pas; a++) m += Math.min(t, rel[x + a + PW * (z + b)]); m /= pas * pas; if (m < .4) continue; if (m < SOUS) c = r.B.st[Math.max(0, Math.ceil(m) - 1)]; t = m; } out.push(x, z, pas, pas, 0, t * BH, ID[c] - 1, s > pas * .5 ? .55 : 1); }
@@ -111,7 +133,7 @@ export function farParcel(px, pz, pas, rel) {
   return new Float32Array(out);
 }
 
-/* ---------- titre : le nom du jeu en briques, que l'on balaye pour commencer ---------- */
+/* ---------- titre : le nom du jeu en blocs, que l'on balaye pour commencer ---------- */
 const F = { T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'], A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'], B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'], L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'], E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'], R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'], S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'] };
 export const TITLE = { nom: 'Table rase', titre: 1, W: 62, D: 44, H: 36, ciel: ['#ffd84a', '#ff9d2e'], rim: '#ffffff' };
 export function* genTitle() {

@@ -5,7 +5,7 @@ import { save, parts, on, adopte } from './state.js';
 export const N = { etat: 'non', ecrits: 0, rate: false };
 const LOT = 3, lotDe = k => { const [x, z] = k.split(','); return 'z' + (x / LOT | 0) + '_' + (z / LOT | 0); }; // un document par carré de 3 × 3 parcelles
 let col = null, dit = () => { }, la = new Map(), sales = new Set(), cours = null, fait = null; export const pret = new Promise(r => { fait = r; });
-/** Une partie vaut mieux qu'une autre si elle a été recommencée après elle, ou si elle a cassé plus de briques. */
+/** Une partie vaut mieux qu'une autre si elle a été recommencée après elle, ou si elle a cassé plus de blocs. */
 const mieux = (a, b) => (a.ep || 0) - (b.ep || 0) || a.n - b.n;
 const lot = z => { const o = {}; let n = 0; for (const [k, v] of parts) if (lotDe(k) === z) { o[k] = v; n++; } return n ? o : null; };
 on('part', k => sales.add(lotDe(k))); on('efface', () => { for (const z of la.keys()) if (z !== 'partie') sales.add(z); pousse(); });

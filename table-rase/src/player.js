@@ -1,4 +1,4 @@
-// Le joueur : un petit personnage haut de quatre briques. Il marche, monte, saute, et tombe dans les trous qu'il creuse.
+// Le joueur : un petit personnage haut de quatre blocs. Il marche, monte, saute, et tombe dans les trous qu'il creuse.
 import { clamp, damp, emit, on, smooth } from './state.js';
 import { g, BH, stand, topAt } from './grid.js';
 import { SND } from './audio.js';

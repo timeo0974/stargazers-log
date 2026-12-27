@@ -1,6 +1,6 @@
 // La fenêtre de 5 × 5 parcelles qui suit le joueur dans le Grand Monde, et la couronne de parcelles simplifiées jusqu'à l'horizon.
-import { on, emit, pack, unpack, parts, setPart } from './state.js';
-import { g, BH, TYPES, alloc, install, slide, settle } from './grid.js';
+import { on, emit, pack, unpack, parts, setPart, jette } from './state.js';
+import { g, K, BH, TYPES, cx, cy, cz, alloc, install, slide, settle } from './grid.js';
 import { PW, PD, WH, NPX, NPZ, HOME, PAL, wrap, key, genParcel, farParcel, run } from './worlds.js';
 export const NX = 5, NZ = 5, CAP = 8192, M = { px: HOME[0], pz: HOME[1], on: false, ciel: null, cell: [], far: new Map(), farV: 0, R: 760 };
 
@@ -41,17 +41,21 @@ export const slotAt = (x, z) => M.cell[Math.floor(x / PW + NX / 2) + NX * Math.f
 export const midOf = s => [(s.ix + .5) * PW - g.W / 2, (s.iz + .5) * PD - g.D / 2];
 /** Garde l'état d'une parcelle entamée. */
 export function keepSlot(s) { if (!s.p || !s.sale) return; s.sale = false; setPart(s.k, s.left ? s.left + ':' + pack(s.n, i => g.st[s.s * g.CAP + i] === 2) : '0'); }
-g.onTake = (i, s) => { s.sale = true; };
+g.onTake = (i, s) => { s.sale = true; if (g.kind[i] === K.COEUR) emit('coeur', { i, x: cx(i), y: cy(i) + .6, z: cz(i) }); };
 /** Si le joueur s'est éloigné du milieu, la fenêtre glisse d'une ou plusieurs parcelles et tout le monde se décale. */
 export function follow(x, z, m = 6) { if (!M.on) return false; const a = Math.abs(x) > PW / 2 + m ? Math.round(x / PW) : 0, b = Math.abs(z) > PD / 2 + m ? Math.round(z / PD) : 0; if (!a && !b) return false; move(a, b); return true; }
 export function move(a, b) {
-  const out = g.S.filter(s => s.ix - a < 0 || s.ix - a >= NX || s.iz - b < 0 || s.iz - b >= NZ), now = new Set(); for (const s of out) emit('leave', s); // les briques condamnées de ces parcelles tombent maintenant
+  const out = g.S.filter(s => s.ix - a < 0 || s.ix - a >= NX || s.iz - b < 0 || s.iz - b >= NZ), now = new Set(); for (const s of out) emit('leave', s); // les blocs condamnés de ces parcelles tombent maintenant
   for (const s of out) { if (s.sale || s.mod) { const t = new Uint8Array(PW * PD), x0 = s.ix * PW, z0 = s.iz * PD; for (let q = 0; q < PD; q++) t.set(g.top.subarray(x0 + g.W * (z0 + q), x0 + g.W * (z0 + q) + PW), q * PW); rel.set(s.k, t); } keepSlot(s); now.add(s.k); s.p = null; s.seen = false; }
   slide(a * PW, b * PD); M.px = wrap(M.px + a, NPX); M.pz = wrap(M.pz + b, NPZ); const busy = new Set(g.S.filter(s => s.p).map(s => s.ix + NX * s.iz)), free = out.slice(); for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) if (!busy.has(ix + NX * iz)) load(free.pop(), ix, iz);
   cells(); emit('shift', { x: a * PW, z: b * PD, a, b }); settle(out); emit('fresh', out); horizon(now);
 }
-/** Position absolue dans le monde, en tenons. */
+/** Position absolue dans le monde, en éclats. */
+/** L'inverse : d'une position absolue à la fenêtre, par le plus court chemin. */
+export const relX = X => { const n = NPX * PW; let d = X - (M.px + .5) * PW; return ((d + n / 2) % n + n) % n - n / 2; }, relZ = Z => { const n = NPZ * PD; let d = Z - (M.pz + .5) * PD; return ((d + n / 2) % n + n) % n - n / 2; };
 export const absX = x => (M.px + .5) * PW + x, absZ = z => (M.pz + .5) * PD + z;
 export const saveSlots = () => { if (M.on) for (const s of g.S) keepSlot(s); };
 /** Tout oublier (remise à zéro). */
 export const forget = () => { rel.clear(); M.far.clear(); };
+/** Reprend des parcelles à neuf (leur contenu a changé entre deux versions du jeu). */
+export const neuves = L => { for (const k of L) { rel.delete(k); jette(k); } };

@@ -16,18 +16,20 @@ export const runLater = () => { for (let i = Q.length - 1; i >= 0; i--) if (Q[i]
 export const clearLater = () => { Q.length = 0; }; on('shift', d => { for (const q of Q) { q.x -= d.x; q.z -= d.z; } });
 
 /* ---------- sauvegarde : l'essentiel d'un côté, une petite clé par parcelle entamée de l'autre ---------- */
-const KEY = 'tablerase.v2', PK = KEY + '.p.', DEF = () => ({ v: 2, coins: 0, total: 0, n: 0, tools: { main: [0, 0] }, evo: {}, eq: {}, rob: [0, 0, 0], sk: {}, album: {}, parc: 0, pos: null, best: 0, t: 0, cur: 'main', seen: {}, set: { sfx: .9, mus: .5, vib: 2, shake: 1, look: 1 } });
-export let save = DEF(); let mem = false; /** Parcelles entamées : adresse → « briques restantes:bits », ou « 0 » quand elle est vide. */ export const parts = new Map(); const todo = new Set();
+const KEY = 'tablerase.v2', PK = KEY + '.p.', DEF = () => ({ v: 2, coins: 0, total: 0, n: 0, tools: { main: [0, 0] }, evo: {}, eq: {}, rob: [0, 0, 0], sk: {}, album: {}, parc: 0, pos: null, best: 0, t: 0, cur: 'main', seen: {}, hist: null, set: { sfx: .9, mus: .5, vib: 2, shake: 1, look: 1 } });
+export let save = DEF(); let mem = false; /** Parcelles entamées : adresse → « blocs restants:bits », ou « 0 » quand elle est vide. */ export const parts = new Map(); const todo = new Set();
 export function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'), d = DEF(); if (s?.v === 2) save = { ...d, ...s, set: { ...d.set, ...s.set } }; else { const o = JSON.parse(localStorage.getItem('tablerase.v1') || 'null'); if (o?.set) { save.set = { ...d.set, ...o.set, vib: o.set.vib === false ? 0 : 2 }; if (o.total) save.seen.v1 = 1; } } for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(PK)) parts.set(k.slice(PK.length), localStorage.getItem(k)); } } catch { mem = true; }
 }
 export const setPart = (k, v) => { parts.set(k, v); todo.add(k); emit('part', k); };
+/** Oublie ce qui a été cassé dans une parcelle. */
+export const jette = k => { if (!parts.delete(k)) return; todo.delete(k); try { localStorage.removeItem(PK + k); } catch { } emit('part', k); };
 /** Reprend une partie gardée ailleurs : s la progression, p ses parcelles entamées. Les réglages de cet appareil restent. */
 export function adopte(s, p) { const d = DEF(), set = save.n ? save.set : { ...d.set, ...s.set }; if (!mem) try { for (const k of parts.keys()) if (!p.has(k)) localStorage.removeItem(PK + k); } catch { } save = { ...d, ...s, set }; parts.clear(); todo.clear(); for (const [k, v] of p) { parts.set(k, v); todo.add(k); } store(); }
 export function store() { if (mem) return; const s = JSON.stringify(save); try { localStorage.setItem(KEY, s); } catch { if (!place(s)) return; } try { for (const k of todo) { localStorage.setItem(PK + k, parts.get(k)); todo.delete(k); } } catch { } } // mémoire pleine : la progression passe d'abord, les parcelles ensuite
-/** Mémoire pleine : oublie des parcelles entamées (leurs briques reviennent) jusqu'à ce que la progression tienne. */
+/** Mémoire pleine : oublie des parcelles entamées (leurs blocs reviennent) jusqu'à ce que la progression tienne. */
 function place(s) { const L = [...parts].filter(([, v]) => v[0] !== '0').map(([k]) => k); for (let q = 0; q < L.length; q += 12) { for (const k of L.slice(q, q + 12)) { try { localStorage.removeItem(PK + k); } catch { } todo.delete(k); } try { localStorage.setItem(KEY, s); return true; } catch { } } return false; }
 export function wipe() { const { set, ep = 0 } = save; save = DEF(); save.set = set; save.ep = ep + 1; if (!mem) try { for (const k of parts.keys()) localStorage.removeItem(PK + k); } catch { } parts.clear(); todo.clear(); store(); emit('efface'); }
-/** Tableau de bits compact pour retenir les briques déjà enlevées. */
+/** Tableau de bits compact pour retenir les blocs déjà enlevées. */
 export const pack = (n, f) => { const b = new Uint8Array(Math.ceil(n / 8)); for (let i = 0; i < n; i++) if (f(i)) b[i >> 3] |= 1 << (i & 7); let s = ''; for (const v of b) s += String.fromCharCode(v); return btoa(s); };
 export const unpack = s => { const r = atob(s), b = new Uint8Array(r.length); for (let i = 0; i < r.length; i++) b[i] = r.charCodeAt(i); return i => b[i >> 3] >> (i & 7) & 1; };

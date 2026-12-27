@@ -1,7 +1,9 @@
-// Les objets du monde. Chacun a deux formes : OBJ le sculpte en briques, SIL en donne la silhouette (quelques gros blocs) pour l'horizon.
-// Repère : x, z en tenons (centre de l'objet), y en couches (le sol sous l'objet).
+// Les objets du monde. Chacun a deux formes : OBJ le sculpte en blocs, SIL en donne la silhouette (quelques gros blocs) pour l'horizon.
+// Repère : x, z en éclats (centre de l'objet), y en couches (le sol sous l'objet).
 const pick = (R, a) => a[R() * a.length | 0];
 export const OBJ = {
+  /** Aplanit et dégage un rond de terrain. */
+  socle(V, x, z, y, r, c) { V.cyl(x, y - 1, z, r, 1, c); V.cyl(x, y, z, r, 40, null); },
   arbre(V, x, z, y, k = 1, c = ['vert', 'clair']) { V.box(x - 1, y, z - 1, 2, 4 * k | 0, 2, 'brun'); const h = y + 4 * k; V.ell(x, h + 2 * k, z, 4.6 * k, 4 * k, 4.6 * k, c[0]); V.ell(x - 1, h + 4 * k, z + .5, 3.2 * k, 3 * k, 3.2 * k, c[1]); },
   sapin(V, x, z, y, k = 1, c = ['vert', 'clair'], t = 'jaune') { V.box(x - 1, y, z - 1, 2, 2, 2, 'brun'); for (let i = 0; i < 4; i++) V.cyl(x, y + 2 + i * 2, z, (4.6 - i) * k, 2, i & 1 ? c[1] : c[0], (3.4 - i) * k); V.box(x - 1, y + 10, z - 1, 2, 1, 2, t); },
   fleur(V, x, z, y, c, h = 5) { V.box(x, y, z, 1, h, 1, 'clair'); V.box(x - 1, y + 1, z, 1, 1, 1, 'clair'); const t = y + h; for (const [a, b] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-1.5, -1.5], [1.5, 1.5], [-1.5, 1.5], [1.5, -1.5]]) V.cyl(x + .5 + a, t, z + .5 + b, 1.3, 1, c); V.cyl(x + .5, t, z + .5, 1.6, 2, 'jaune'); },
@@ -25,6 +27,42 @@ export const OBJ = {
   sucette(V, x, z, y, r, h, c) { V.box(x - 1, y, z, 1, h, 1, 'blanc'); const Y = y + h + r / 1.2 - 1; V.ell(x, Y, z + .5, r, r, 1.4, (p, q) => Math.sin(Math.atan2(q, p) * 2 + Math.hypot(p, q) * 7) > 0 ? c : 'blanc'); },
   gateau(V, x, z, y, r, n) { const R = V.R, cs = ['rose', 'blanc', 'brun', 'violet', 'jaune']; let Y = y; for (let i = 0; i < n; i++) { const q = r - i * 2.2; if (q < 2.4) break; const c = cs[(i + (R() * 3 | 0)) % 5]; V.cyl(x, Y, z, q, 3, (d, b) => b === 2 ? 'blanc' : c); for (let k = 0; k < q * 2; k++) { const a = k / (q * 2) * 6.283; V.box(x + Math.cos(a) * (q - 1), Y + 3, z + Math.sin(a) * (q - 1), 1, 1, 1, k & 1 ? 'rouge' : 'rose'); } Y += 3; } for (const [a, b] of [[-1, -1], [1, 0], [-1, 1]]) { V.box(x + a, Y, z + b, 1, 3, 1, 'ciel'); V.box(x + a, Y + 3, z + b, 1, 1, 1, 'orange'); } },
   cornet(V, x, z, y, k, c) { V.cyl(x, y, z, 1.4 * k, 9 * k, (d, b, a) => (b + (a * 3 | 0)) & 1 ? 'orange' : 'sable', 4.4 * k); V.ell(x, y + 11 * k, z, 5 * k, 4.6 * k, 5 * k, c[0]); V.ell(x, y + 15 * k, z, 4 * k, 3.8 * k, 4 * k, c[1]); V.ell(x, y + 18.6 * k, z, 1.6 * k, 1.8 * k, 1.6 * k, 'rouge'); },
+  /* --- monuments de l'histoire : chacun enferme un ou plusieurs cœurs (couleur « coeur ») --- */
+  lanterne(V, x, z, y) {
+    V.box(x - 5, y, z - 5, 10, 1, 10, 'noir'); V.walls(x - 4, y + 1, z - 4, 8, 7, 8, (a, b, e) => (a === 0 || a === 7) && (e === 0 || e === 7) ? 'noir' : b === 0 || b === 6 ? 'jaune' : 'glace'); V.box(x - 1, y + 1, z - 1, 2, 2, 2, 'noir'); V.box(x - 1, y + 3, z - 1, 2, 1, 2, 'coeur');
+    for (let i = 0; i < 4; i++) V.box(x - 5 + i, y + 8 + i, z - 5 + i, 10 - 2 * i, 1, 10 - 2 * i, i & 1 ? 'jaune' : 'rouge'); V.box(x - 1, y + 12, z - 1, 2, 1, 2, 'noir'); V.box(x - 3, y + 13, z, 1, 3, 1, 'noir'); V.box(x + 2, y + 13, z, 1, 3, 1, 'noir'); V.box(x - 3, y + 13, z, 6, 1, 1, 'noir'); V.box(x - 3, y + 16, z, 6, 1, 1, 'noir');
+  },
+  cage(V, x, z, y, c = 'ciel') {
+    V.cyl(x, y, z, 5, 1, 'brun'); V.cyl(x, y + 1, z, 5, 9, (d, b, a) => d > .8 && (b === 0 || b === 8 || Math.sin(a * 8) > .1) ? 'jaune' : null); for (let i = 0; i < 3; i++) V.cyl(x, y + 10 + i, z, 4.4 - i * 1.5, 1, 'jaune'); V.box(x - 1, y + 13, z - 1, 2, 2, 2, 'orange');
+    V.box(x - 5, y + 3, z - 1, 10, 1, 2, 'brun'); V.box(x - 2, y + 4, z - 1, 4, 1, 2, c); V.box(x - 1, y + 5, z - 1, 2, 1, 2, 'coeur'); V.box(x + 2, y + 5, z - 1, 2, 2, 2, c); V.box(x + 4, y + 5, z, 1, 1, 1, 'orange'); V.box(x - 4, y + 5, z - 1, 2, 1, 2, c);
+  },
+  /** Posé sur quatre pieds : les casser fait tout tomber. */
+  clocher(V, x, z, y) {
+    for (const a of [-5, 3]) for (const e of [-5, 3]) V.box(x + a, y, z + e, 2, 5, 2, 'sable'); V.box(x - 6, y + 5, z - 6, 12, 1, 12, 'sombre'); V.walls(x - 5, y + 6, z - 5, 10, 14, 10, (a, b, e) => (a === 0 || a === 9) && (e === 0 || e === 9) ? 'blanc' : b % 5 === 4 ? 'blanc' : 'rouge');
+    for (const s of [-1, 1]) for (let b = -3; b < 4; b++) for (let a = -4; a < 4; a++) if (Math.hypot(a + .5, b * 1.2) < 3.9) { const m = (a === 0 && b >= 0 && b < 3) || (b === 0 && a >= 0 && a < 3), c = m ? 'noir' : 'jaune'; V.set(x + a, y + 15 + b, z + (s > 0 ? 4 : -5), c); V.set(x + (s > 0 ? 4 : -5), y + 15 + b, z + a, c); }
+    V.box(x - 6, y + 20, z - 6, 12, 1, 12, 'blanc'); for (const a of [-5, 3]) for (const e of [-5, 3]) V.box(x + a, y + 21, z + e, 2, 6, 2, 'blanc'); V.box(x - 1, y + 21, z - 1, 2, 2, 2, 'brun'); V.box(x - 1, y + 23, z - 1, 2, 1, 2, 'coeur'); V.cyl(x, y + 23, z, 3.1, 2, 'jaune'); V.box(x - 1, y + 23, z - 1, 2, 1, 2, 'coeur'); V.cyl(x, y + 25, z, 2, 2, 'jaune');
+    V.box(x - 6, y + 27, z - 6, 12, 1, 12, 'sombre'); for (let i = 0; i < 6; i++) V.box(x - 5 + i, y + 28 + i, z - 5 + i, 10 - 2 * i, 1, 10 - 2 * i, 'violet'); V.box(x - 1, y + 33, z - 1, 2, 2, 2, 'jaune');
+  },
+  givre(V, x, z, y, k = 1, plein = 0) { OBJ.bonhomme(V, x, z, y, k); if (plein) V.box(x - 1, y + Math.round(3 * k), z - 1, 2, 1, 2, 'coeur'); },
+  manege(V, x, z, y) {
+    const T = (a, n = 12) => Math.floor((a + 3.1416) / 6.2832 * n) & 1; V.cyl(x, y, z, 13, 1, (d, b, a) => d > .88 ? 'jaune' : T(a) ? 'blanc' : 'rose'); V.cyl(x, y + 1, z, 2, 11, (d, b) => b % 3 ? 'violet' : 'jaune'); for (let i = 0; i < 8; i++) { const a = i * .7854 + .3927; V.box(x + Math.cos(a) * 11.4 - .5, y + 1, z + Math.sin(a) * 11.4 - .5, 1, 11, 1, 'jaune'); }
+    for (let i = 0; i < 6; i++) V.cyl(x, y + 12 + i, z, 13.4 - i * 2.3, 1, (d, b, a) => i ? T(a) ? 'rouge' : 'blanc' : 'jaune'); V.box(x - 1, y + 18, z - 1, 2, 2, 2, 'jaune'); V.box(x, y + 20, z, 3, 2, 1, 'rose');
+    for (const [a, e, s] of [[-7, -1, 1], [7, -1, -1], [-1, -8, 1], [0, 7, -1]]) { const X = x + a, Z = z + e, c = s > 0 ? 'ciel' : 'orange'; V.box(X - 1, y + 1, Z - 1, 2, 3, 2, 'jaune'); for (const p of [-3, 2]) for (const q of [-1, 1]) V.box(X + p, y + 2, Z + q, 1, 2, 1, 'blanc'); V.box(X - 3, y + 4, Z - 1, 6, 2, 3, 'blanc'); V.box(X - 1, y + 6, Z - 1, 2, 1, 2, 'coeur'); V.box(X - 1, y + 5, Z - 1, 2, 1, 2, c); V.box(X + (s > 0 ? 2 : -4), y + 6, Z - 1, 2, 3, 2, 'blanc'); V.box(X + (s > 0 ? 4 : -5), y + 7, Z - 1, 1, 2, 2, 'blanc'); V.box(X + (s > 0 ? 1 : -2), y + 7, Z, 1, 2, 1, c); V.box(X + (s > 0 ? -4 : 3), y + 4, Z, 1, 2, 1, c); }
+  },
+  /** Le grand four : des murs trop durs, et des bombes tout autour. */
+  four(V, x, z, y) {
+    for (let b = 0; b < 8; b++) V.cyl(x, y + b, z, 7.8 * Math.sqrt(1 - (b / 8.4) ** 2), 1, (d, q, a) => d > .74 || b > 6 ? (Math.sin(a * 10 + b) > .55 ? 'roche' : 'acier') : null); V.box(x - 2, y, z - 8, 4, 4, 5, null); V.box(x - 2, y, z - 7, 4, 4, 1, (a, b) => (a + b) & 1 ? 'acier' : 'roche'); V.cyl(x, y, z, 4.6, 1, 'lave'); V.box(x - 1, y + 1, z - 1, 2, 2, 2, 'lave'); V.box(x - 1, y + 3, z - 1, 2, 1, 2, 'coeur');
+    V.cyl(x, y + 7, z, 2.6, 8, (d, b) => d > .5 ? (b === 7 ? 'lave' : 'roche') : null); for (let i = 0; i < 10; i++) { const a = i * .6283 + .314; V.box(Math.round(x + Math.cos(a) * 9.6) - 1, y, Math.round(z + Math.sin(a) * 9.6) - 1, 2, 1, 2, 'brun'); V.box(Math.round(x + Math.cos(a) * 9.6) - 1, y + 1, Math.round(z + Math.sin(a) * 9.6) - 1, 2, 1, 2, 'tnt'); }
+  },
+  etoile(V, x, z, y, h = 7) { V.box(x - 1, y, z - 1, 2, h + 3, 2, 'violet'); const Y = y + h + 3; for (let b = -4; b < 6; b++) for (let a = -6; a < 6; a++) { const p = a + .5, q = b * 1.2, t = Math.atan2(p, q), k = Math.abs(((t / 1.2566 + 5.5) % 1) - .5) * 2, r = 2.5 + 3.6 * k ** 1.4; if (Math.hypot(p, q) < r) V.box(x + a, Y + b, z - 1, 1, 1, 2, 'jaune'); } V.box(x - 1, Y, z - 1, 2, 1, 2, 'coeur'); },
+  /** Le Souffleur, figé en soufflant son dernier verre. Il regarde vers +x. */
+  souffleur(V, x, z, y) {
+    V.box(x - 8, y, z - 8, 16, 1, 16, 'sombre'); V.box(x - 7, y + 1, z - 7, 14, 4, 14, (a, b, e) => (a === 13 && b < 3 && e > 1 && e < 5) ? 'rouge' : (a === 13 && b < 3 && e > 8 && e < 12) ? 'bleu' : b === 3 ? 'pierre' : 'gris'); for (const e of [-5, 2]) { V.box(x + 3, y + 1, z + e, 3, 3, 3, null); V.box(x + 4, y + 1, z + e, 2, 1, 2, 'sombre'); V.box(x + 4, y + 2, z + e, 2, 1, 2, 'coeur'); }
+    const t = y + 5; for (const e of [-5, 1]) { V.box(x - 3, t, z + e, 7, 2, 4, 'noir'); V.box(x - 2, t + 2, z + e, 4, 7, 4, 'nuit'); } V.box(x - 3, t + 8, z - 5, 6, 9, 10, 'ciel'); V.box(x + 3, t + 4, z - 4, 1, 12, 8, 'brun'); V.box(x + 3, t + 16, z - 3, 1, 1, 1, 'brun'); V.box(x + 3, t + 16, z + 2, 1, 1, 1, 'brun');
+    for (const s of [-1, 1]) { V.box(x - 2, t + 13, s < 0 ? z - 7 : z + 5, 4, 4, 2, 'ciel'); V.box(x + 2, t + 13, s < 0 ? z - 7 : z + 5, 6, 2, 2, 'ciel'); V.box(x + 7, t + 13, s < 0 ? z - 7 : z + 1, 2, 2, 6, 'ciel'); } V.box(x + 7, t + 13, z - 1, 3, 3, 2, 'sable');
+    V.ell(x, t + 20, z, 4.4, 4.8, 4.4, 'sable'); V.ell(x + 2, t + 18, z, 3.4, 3.4, 3.8, 'blanc'); for (const e of [-2, 1]) { V.box(x + 4, t + 21, z + e, 1, 1, 1, 'noir'); V.box(x + 4, t + 22, z + e, 1, 1, 1, 'blanc'); } V.box(x + 4, t + 20, z - 1, 2, 1, 2, 'rose'); V.cyl(x, t + 23, z, 4.6, 2, 'rouge'); V.cyl(x, t + 25, z, 3.2, 1, 'rouge');
+    for (let i = 0; i < 17; i++) { const p = Math.round(19 - i * .92); V.box(x + 4 + i, t + p - 1, z - 1, 1, 2, 2, i > 13 ? 'orange' : 'jaune'); } V.ell(x + 21, y + 4, z, 6, 6, 6, (p, q, s) => p * p + q * q + s * s > .6 ? ((p * 6 | 0) + (s * 6 | 0)) & 1 ? 'glace' : 'ciel' : null); V.box(x + 20, y, z - 1, 2, 4, 2, 'blanc'); V.box(x + 20, y + 4, z - 1, 2, 1, 2, 'coeur');
+  },
   cratere(V, x, z, y) { const R = V.R; V.cyl(x, y, z, 5.4, 16, (r, b) => b < 2 ? 'lave' : null); for (let i = 0; i < 14; i++) { const a = R() * 6.28, r = R() * 4; V.set(x + Math.cos(a) * r, y + 2, z + Math.sin(a) * r, R() < .5 ? 'jaune' : 'orange'); } },
   /** Le grand château, 48 sur 42, posé sur son île. x, z : centre. */
   chateau(V, x, z, y) {
@@ -33,8 +71,9 @@ export const OBJ = {
     V.walls(x + 27, g, z + 19, 19, 12, 14, (a, b) => b % 5 === 2 && a % 4 === 2 ? 'jaune' : 'pierre'); V.box(x + 27, g + 11, z + 19, 19, 1, 14, 'sombre'); OBJ.tour(V, x + 36, z + 26, g + 12, 5.4, 8, 'rose'); V.box(x + 33, g, z + 23, 6, 5, 5, 'acier');
   },
 };
-/** Silhouettes : [centre x, centre z, largeur, profondeur, bas, haut, couleur], en tenons et en couches. */
+/** Silhouettes : [centre x, centre z, largeur, profondeur, bas, haut, couleur], en éclats et en couches. */
 export const SIL = {
+  socle: () => [],
   arbre: (k = 1, c = ['vert', 'clair']) => [[0, 0, 2, 2, 0, 4 * k, 'brun'], [0, 0, 8 * k, 8 * k, 3.6 * k, 8.6 * k, c[0]], [-1, .5, 5 * k, 5 * k, 8.6 * k, 10.4 * k, c[1]]],
   sapin: (k = 1, c = ['vert', 'clair'], t = 'jaune') => [[0, 0, 8 * k, 8 * k, 1, 4, c[0]], [0, 0, 5.6 * k, 5.6 * k, 4, 7, c[1]], [0, 0, 3 * k, 3 * k, 7, 10, c[0]], [0, 0, 2, 2, 10, 11, t]],
   fleur: (c, h = 5) => [[.5, .5, 1, 1, 0, h, 'clair'], [.5, .5, 5.6, 5.6, h, h + 1, c], [.5, .5, 3, 3, h + 1, h + 2, 'jaune']],
@@ -50,5 +89,10 @@ export const SIL = {
   bonhomme: (k = 1) => [[0, 0, 8 * k, 8 * k, 0, 6 * k, 'blanc'], [0, 0, 6 * k, 6 * k, 6 * k, 10.5 * k, 'blanc'], [0, 0, 4.6 * k, 4.6 * k, 10.5 * k, 14 * k, 'blanc'], [0, 0, 4 * k, 4 * k, 14 * k, 14 * k + 4, 'noir']],
   sucette: (r, h, c) => [[-.5, .5, 1, 1, 0, h, 'blanc'], [0, .5, r * 1.8, 2, h, h + r * 1.5, c]], gateau: (r, n) => Array.from({ length: n }, (_, i) => [0, 0, Math.max(2, r - i * 2.2) * 1.8, Math.max(2, r - i * 2.2) * 1.8, i * 3, i * 3 + 3, ['rose', 'blanc', 'brun', 'violet', 'jaune'][i % 5]]),
   cornet: (k, c) => [[0, 0, 4 * k, 4 * k, 0, 5 * k, 'sable'], [0, 0, 6.5 * k, 6.5 * k, 5 * k, 9 * k, 'orange'], [0, 0, 9 * k, 9 * k, 9 * k, 13.5 * k, c[0]], [0, 0, 7 * k, 7 * k, 13.5 * k, 18 * k, c[1]]], cratere: () => [],
+  lanterne: () => [[0, 0, 9, 9, 0, 8, 'glace', 'jaune'], [0, 0, 10, 10, 8, 9, 'rouge'], [0, 0, 7, 7, 9, 11, 'rouge'], [0, 0, 3, 3, 11, 13, 'noir']], cage: () => [[0, 0, 9.4, 9.4, 0, 10, 'jaune'], [0, 0, 5, 5, 10, 13, 'jaune']],
+  clocher: () => [[-4, -4, 2, 2, 0, 5, 'sable'], [4, -4, 2, 2, 0, 5, 'sable'], [-4, 4, 2, 2, 0, 5, 'sable'], [4, 4, 2, 2, 0, 5, 'sable'], [0, 0, 10, 10, 5, 20, 'rouge', 'blanc'], [0, 0, 12, 12, 20, 21, 'blanc'], [0, 0, 6, 6, 21, 27, 'jaune'], [0, 0, 11, 11, 27, 30, 'violet'], [0, 0, 5, 5, 30, 33, 'violet']],
+  givre: (k = 1) => SIL.bonhomme(k), manege: () => [[0, 0, 23, 23, 0, 1, 'rose'], [0, 0, 3, 3, 1, 12, 'violet'], [0, 0, 24, 24, 12, 13, 'jaune'], [0, 0, 18, 18, 13, 15, 'rouge', 'blanc'], [0, 0, 9, 9, 15, 18, 'rouge'], ...[[-8, 0], [7, 0], [0, -8], [0, 7]].map(([a, b]) => [a, b, 6, 3, 2, 7, 'blanc'])],
+  four: () => [[0, 0, 13, 13, 0, 5, 'acier'], [0, 0, 8, 8, 5, 8, 'roche'], [0, 0, 5, 5, 8, 15, 'roche']], etoile: (h = 7) => [[0, 0, 2, 2, 0, h, 'violet'], [0, 0, 6, 2, h, h + 6, 'jaune'], [0, 0, 11, 2, h + 3, h + 4.6, 'jaune'], [0, 0, 2, 2, h + 6, h + 8, 'jaune']],
+  souffleur: () => [[0, 0, 14, 14, 0, 5, 'pierre'], [0, 0, 5, 9, 5, 13, 'nuit'], [0, 0, 6, 11, 13, 22, 'ciel'], [0, 0, 8, 8, 22, 28, 'sable'], [2, 0, 6, 7, 21, 25, 'blanc'], [0, 0, 9, 9, 28, 31, 'rouge'], [21, 0, 10, 10, 0, 9, 'glace']],
   chateau() { const q = [[0, -14.5, 42, 3, 0, 8.6, 'pierre'], [0, 15.5, 42, 3, 0, 8.6, 'pierre'], [-19.5, 0, 3, 33, 0, 8.6, 'pierre'], [19.5, 0, 3, 33, 0, 8.6, 'pierre'], [.5, -2, 19, 14, 0, 12, 'pierre']]; const t = (a, b, y, r, h, c) => { for (const [x, z, w, d, l, u, k] of SIL.tour(r, h, c)) q.push([x + a, z + b, w, d, l + y, u + y, k]); }; t(-19, -14, 0, 4.6, 14, 'violet'); t(19, -14, 0, 4.6, 14, 'violet'); t(-19, 15, 0, 4.6, 12, 'rouge'); t(19, 15, 0, 4.6, 12, 'rouge'); t(0, -2, 12, 5.4, 8, 'rose'); return q; },
 };

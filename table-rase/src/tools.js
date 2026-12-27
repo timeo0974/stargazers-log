@@ -1,4 +1,4 @@
-// Les outils : un geste chacun. Et la règle commune : comment une brique saute, compte et en entraîne d'autres.
+// Les outils : un geste chacun. Et la règle commune : comment un bloc saute, compte et en entraîne d'autres.
 import { G, save, clamp, damp, lerp, rand, smooth, later, emit, on } from './state.js';
 import { g, K, BH, TYPES, cx, cy, cz, take, support, ball, disc, ray, nearest, topAt, slotOf, eachVisible } from './grid.js';
 import { launch, releaseRef, target } from './loose.js';
@@ -11,17 +11,18 @@ import { SND, buzz, vib } from './audio.js';
 
 export const cd = {}, cdOf = id => { const t = tool(id); return !t.cd ? 0 : t.cd * FX.attente() * (id === 'trou' ? .93 ** lv('trou', 1) : 1); };
 
-/* ---------- une brique saute ---------- */
+/* ---------- un bloc saute ---------- */
 let pend = new Uint8Array(0), niv = 0; const WQ = []; export const stats = { n: 0, z: 0 }, C = { seisme: 0, pluie: 0, foudre: 0, dozer: 0, radar: 0, fev: 0 };
 export function resetPlay() { endActs(); if (G.fev > 0) emit('fievre', false); pend = new Uint8Array(g.n); WQ.length = 0; for (const k in cd) delete cd[k]; stats.n = stats.z = 0; for (const k in C) C[k] = 0; niv = niveau(); G.fev = 0; G.combo = G.comboT = G.comboMax = 0; stopTool(); bots.length = 0; }
 const hide = () => { for (const m of [mdl.main, ...mdl.billes, ...mdl.tornades, mdl.trou, ...mdl.sticks]) m.visible = false; };
 export function gain(v) { if (G.mode === 'title') return 0; v *= FX.or(); save.coins += v; save.total += v; return v; }
-/** Presque vide : les dernières briques d'une parcelle partent en chaîne. */
+/** Presque vide : les derniers blocs d'une parcelle partent en chaîne. */
 export const presque = s => s.left > 0 && s.left <= Math.max(14, s.n * .025);
-/** Fait sauter la brique i. o : pow (puissance), force (passe outre la dureté), mode/ref (aspirée), soft, life. */
+/** Fait sauter le bloc i. o : pow (puissance), force (passe outre la dureté), mode/ref (aspirée), soft, life. */
 export function smash(i, vx, vy, vz, o = {}) {
   if (g.st[i] === 2) return false; let k = g.kind[i]; const x = cx(i), y = cy(i) + .6, z = cz(i), jeu = G.mode !== 'title'; // une explosion qui finit pendant la fête compte aussi
   if (k === K.DUR && (o.pow || 1) < 2 && !o.force && !sk('dur')) { if (!o.mute && (G.t - (smash.tk || 0) > .09)) { smash.tk = G.t; SND.tink(pan(x, z)); chips(x, y + .6, z, 3, [1, .9, .5], 7, 6); buzz(4); emit('hard'); } return false; }
+  if (jeu && k === K.COEUR && !o.fall && !cogne(i, x, y, z, o)) return false;
   if (jeu && k === K.N && sk('filon') && Math.random() < sk('filon') / 400) k = K.OR;
   take(i); if (!o.bot) { G.combo++; G.comboT = FX.serie(); if (G.combo > G.comboMax) G.comboMax = G.combo; } stats.n++; if (jeu) save.n++; const v = gain((k === K.OR ? 20 : 1) * (o.bot ? 1 : FX.mult()));
   const s = 1 / Math.sqrt(TYPES[g.ty[i]][0] * TYPES[g.ty[i]][1] * .25 + .75); launch(i, x, y, z, vx * s, vy * (.6 + s * .4), vz * s, o.spin ?? 9, o.life ?? rand(.5, .95), o.mode || 0, o.ref || null);
@@ -32,10 +33,16 @@ export function smash(i, vx, vy, vz, o = {}) {
   if (!o.fall && !o.bot) { const q = Math.random; if (!o.mute && q() < sk('ricochet') * .03) later(.06, (x, z) => rico(x, y, z, 0), x, z); if (k === K.N && sk('explosif') && q() < sk('explosif') / 700) later(.12, (x, z) => boom(x, y, z, 4.6, { k: .55 }), x, z); if (sk('couleur') && q() < sk('couleur') / 3000) prism(g.col[i], x, y, z); }
   return true;
 }
-/** Les dernières briques d'une parcelle, de proche en proche. */
+/** Un cœur résiste : il faut cinq coups, de plus en plus forts. On l'oublie cinq secondes, il se referme. */
+const TOC = { i: -1, n: 0, t: 0 };
+function cogne(i, x, y, z, o) {
+  if (TOC.i !== i || G.t - TOC.t > 5) { TOC.i = i; TOC.n = 0; TOC.t = -1; } if (G.t - TOC.t < .3) return false; TOC.t = G.t; TOC.n += o.force ? 5 : (o.pow || 1) >= 2 ? 2 : 1; const n = TOC.n; if (n >= 5) { TOC.i = -1; return true; }
+  SND.fele(n, pan(x, z)); ring(x, y, z, 2.5 + n * 1.4, 0xffd87a, .35); glow(x, y, z, 5 + n * 3, 0xffc860, .3); chips(x, y + .5, z, 5 + n * 4, [1, .75, .25], 8 + n * 2, 10); shake(.06 + n * .05); G.hit = Math.max(G.hit, .02 + n * .009); U.uF.value.set(x, z, 2.4 + n * .5, .3 + n * .1); vib('coup'); emit('cogne', n); return false;
+}
+/** Les derniers blocs d'une parcelle, de proche en proche. */
 function chain(S, x, z) { if (!S.p) return; const i = nearest(x, z, i => slotOf(i) === S, 11); if (i >= 0) smash(i, rand(-4, 4), rand(14, 20), rand(-4, 4), { force: 1 }); }
 function rico(x, y, z, n) { let b = -1, m = 9; ball(x, y, z, 2.6, (i, d) => { if (d < m && g.kind[i] !== K.DUR) { m = d; b = i; } }); if (b >= 0) { const X = cx(b), Y = cy(b) + .6, Z = cz(b); smash(b, (X - x) * 3, rand(12, 17), (Z - z) * 3, { mute: 1 }); if (n < 9 && Math.random() < .62) later(.055, (x, z) => rico(x, Y, z, n + 1), X, Z); } }
-/** Planifie une brique dans le futur proche (ondes, éboulements). */
+/** Planifie un bloc dans le futur proche (ondes, éboulements). */
 const soon = (i, t, vx, vy, vz, o) => { if (pend[i]) return; pend[i] = 1; WQ.push({ i, t: G.t + t, vx, vy, vz, o }); };
 /** Range bille, tornade et compagnie. */
 export function endActs() { for (const a of ACT) { a.dead = true; a.L?.stop?.(.4); if (a.ref) a.ref.dead = true; if (cd[a.id] > 1e8) cd[a.id] = cdOf(a.id); } ACT.length = 0; hide(); }
@@ -53,25 +60,29 @@ export function boom(x, y, z, r, o = {}) {
   const k = o.k || 1; ball(x, y, z, r, (i, d) => { const dx = cx(i) - x, dy = cy(i) + .6 - y, dz = cz(i) - z, l = Math.hypot(dx, dy, dz) || 1, f = (1.15 - d / r) * 26 * k + 4; soon(i, d * .011, dx / l * f, Math.abs(dy) / l * f * .5 + rand(8, 18) * k, dz / l * f, { pow: 2, few: 1, bz: 0, life: rand(.55, 1.2), spin: 14 }); });
   wave(x, z, 1.5 * k); ring(x, y, z, r * 1.9, 0xffffff, .5); const gr = Math.min(r, 10); glow(x, y + 1, z, gr * 1.7, 0xff9838, .26); glow(x, y + 1, z, gr * .8, 0xffffff, .12); chips(x, y, z, 26 * k, [1, .45, .08], 20, 18); { const d = Math.hypot(x - me.x, y - me.y, z - me.z), n = clamp(1.25 - d / 70, .3, 1); shake((.62 * k + .15) * n); cam.kick = k * n; if (o.push && d < r * 2) push(x, z, 24 * (1.1 - d / r / 2)); } G.hit = Math.max(G.hit, .035 * k); SND.boom(.75 * k, pan(x, z)); vib(k > .7 ? 'boom' : 'coup'); emit('boom');
 }
-/** Prisme : toutes les briques visibles de sa couleur s'en vont, en vague. */
+/** Un cœur s'ouvre : le verre autour de lui éclate en douceur, du centre vers le bord. */
+export function eclot(x, y, z, r) { ball(x, y, z, r, (i, d) => { if (g.kind[i] === K.COEUR) return; const dx = cx(i) - x, dz = cz(i) - z, l = Math.hypot(dx, dz) || 1; soon(i, .12 + d * .055, dx / l * rand(4, 9), rand(12, 20), dz / l * rand(4, 9), { pow: 2, force: 1, few: 1, bz: 0, spin: 9, life: rand(.7, 1.3) }); }); wave(x, z, 1.4); ring(x, y, z, r * 3.2, 0xffd87a, .9); ring(x, y, z, r * 1.8, 0xffffff, .6); glow(x, y + 1, z, 22, 0xffc860, .7); chips(x, y, z, 40, [1, .7, .2], 16, 20); shake(.3); G.hit = Math.max(G.hit, .06); vib('niveau'); }
+/** Tout ce qui est dans la boîte s'en va en une vague qui monte. */
+export function vague(x0, x1, z0, z1, y0) { let n = 0; for (const s of g.S) if (s.p) for (let i = s.s * g.CAP, e = i + s.n; i < e; i++) { if (g.st[i] === 2 || g.y[i] < y0) continue; const X = cx(i), Z = cz(i); if (X < x0 || X > x1 || Z < z0 || Z > z1) continue; n++; soon(i, .1 + (g.y[i] - y0) * .075 + rand(.12), (X - (x0 + x1) / 2) * .8 + rand(-3, 3), rand(9, 18), (Z - (z0 + z1) / 2) * .8 + rand(-3, 3), { force: 1, few: 1, bz: 5, spin: 7, life: rand(.9, 1.8) }); } return n; }
+/** Prisme : tous les blocs visibles de sa couleur s'en vont, en vague. */
 function prism(c, x, y, z) { const L = []; eachVisible(j => { if (g.col[j] === c && g.kind[j] < 2) { const d = Math.hypot(cx(j) - x, cz(j) - z); if (d < 48) L.push([d, j]); } }); L.sort((a, b) => a[0] - b[0]); for (const [d, j] of L.slice(0, 420)) soon(j, .12 + d * .018, rand(-3, 3), rand(12, 19), rand(-3, 3), { pow: 2, few: 1, bz: 5, life: rand(.4, .8) }); ring(x, y, z, 40, 0xffffff, 1.1, .8); glow(x, y + 1, z, 16, 0xffffff, .4); wave(x, z, 1); SND.tool(); vib('or'); emit('prism', Math.min(420, L.length)); }
 
 /* ---------- gestes ---------- */
 export const P = { down: false, sx: 0, sy: 0, h: null, lh: null, dx: 0, dz: -1, still: 0, t: 0 }; const ACT = [];
 let loopS = null, ref = null, hov = null; const O = { x: 0, y: 0, z: 0 }, N = { x: 0, y: 0, z: 0 };
-/** Portée de chaque outil, en tenons. */
+/** Portée de chaque outil, en éclats. */
 export const REACH = { main: 10.5, pelle: 11.5, marteau: 13, aspirateur: 24, bille: 80, dynamite: 75, tornade: 85, trou: 110 }; const NEAR = { main: 1, pelle: 1, marteau: 1, aspirateur: 1 }, reach = id => REACH[id] * (NEAR[id] ? FX.portee() : 1);
-/** Ce que vise le rayon o→d. De près, un petit coup de pouce attrape la brique la plus proche du viseur. */
+/** Ce que vise le rayon o→d. De près, un petit coup de pouce attrape le bloc la plus proche du viseur. */
 function aim(o, d) {
   if (G.mode === 'title') return ray(o, d, 400); const id = save.cur, R = reach(id), h = ray(o, d, R); if (h && h.i >= 0) return h;
   if (NEAR[id]) { const q = Math.min(h ? h.t : R, R) * .72; let b = -1, m = 1e9, T = 0; ball(o.x + d.x * q, o.y + d.y * q, o.z + d.z * q, R * .42, i => { if (g.st[i] !== 1) return; const x = cx(i) - o.x, y = cy(i) + .6 - o.y, z = cz(i) - o.z, t = x * d.x + y * d.y + z * d.z; if (t < .4 || t > R) return; const e = Math.hypot(x - d.x * t, y - d.y * t, z - d.z * t); if (e < 1.3 + t * .24 && e + t * .1 < m) { m = e + t * .1; b = i; T = t; } }); if (b >= 0) return { i: b, x: cx(b), y: cy(b) + .7, z: cz(b), t: T, nx: 0, ny: 1, nz: 0 }; return h; }
   const q = h ? h.t : 34, x = clamp(o.x + d.x * q, -g.W / 2 + 4, g.W / 2 - 4), z = clamp(o.z + d.z * q, -g.D / 2 + 4, g.D / 2 - 4); return { i: -1, x, y: Math.max(0, topAt(x, z)) * BH, z, t: 34, nx: 0, ny: 1, nz: 0 };
 }
 const hit = (sx, sy) => { const r = rayAt(sx, sy); return aim(r.origin, r.direction); };
-/** Pour le viseur : y a-t-il une brique à portée ? */
+/** Pour le viseur : y a-t-il un bloc à portée ? */
 export const inReach = (sx, sy) => { const h = hit(sx, sy); return !!h && h.i >= 0 && (NEAR[save.cur] ? 1 : 2); };
 export function stopTool() { P.down = false; loopS?.stop(); loopS = null; if (ref) { const r = ref; ref = null; later(.35, () => { r.dead = true; }); r.f *= 1.6; } }
-/** Prise franche : la brique touchée, puis tout ce qui entoure le doigt. */
+/** Prise franche : le bloc touché, puis tout ce qui entoure le doigt. */
 function pinch(h, r, f) { let n = 0; if (h.i >= 0) n += f(h.i, 0) ? 1 : 0; ball(h.x, h.y - .3, h.z, r, (i, d) => { if (f(i, d)) n++; }); if (!n && h.i < 0) { let b = -1, m = 9; ball(h.x, .5, h.z, 2.3, (i, d) => { if (d < m) { m = d; b = i; } }); if (b >= 0) f(b, m); } return n; }
 const T1 = f => () => f() * FX.taille(), size = { main: T1(() => .35 + lv('main', 0) * .14), pelle: T1(() => 2.8 + lv('pelle', 0) * .3), marteau: T1(() => 3.3 + lv('marteau', 0) * .24), aspirateur: T1(() => 4 + lv('aspirateur', 0) * .28), bille: T1(() => 2.2 + lv('bille', 0) * .2), dynamite: T1(() => 5.4 + lv('dynamite', 0) * .4), tornade: T1(() => 4 + lv('tornade', 0) * .36), trou: T1(() => 8 + lv('trou', 0) * .7) };
 /** Coup critique : de temps en temps, un coup bien plus large. */
@@ -87,7 +98,7 @@ const DO = {
     const f = i => { const a = rand(-6, 6); return smash(i, dx * 4 + eye.rx * a, ti ? rand(5, 12) : rand(9, 15), ti ? rand(8, 20) : dz * 4 + eye.rz * a, { life: rand(.4, .8) }); }; let n = pinch(h, r, f); if (!ti && evo('main')) for (const s of [-1, 1]) { const q = r + 1.5; ball(h.x + eye.rx * s * q, h.y - .3, h.z + eye.rz * s * q, r + .35, i => { if (f(i)) n++; }); } if (!ti) { U.uF.value.set(h.x, h.z, r + 1.6, .2); if (!n && G.t - (this.v || 0) > .22) { this.v = G.t; SND.whoosh(.06, 1.9); } } }, get still() { return .19 * .94 ** lv('main', 1) * FX.cadence(); }, get step() { return 1.6 * .95 ** lv('main', 1); } },
   pelle: { stroke(h, dx, dz) { // une pelletée : plus la pelle est large, plus elle mord loin devant
     const w = size.pelle() * crit(h.x, h.y, h.z); if (G.t - (this.w || 0) > .2) { this.w = G.t; swing('pelle'); SND.whoosh(.07, 1.3); } const n = dig(h, dx, dz, w); if (evo('pelle')) for (let q = 1; q <= 3; q++) later(q * .07, (x, z) => dig({ ...h, x, z }, dx, dz, w), h.x + dx * (1.6 + w * .4) * q, h.z + dz * (1.6 + w * .4) * q);
-    U.uF.value.set(h.x + dx * 2, h.z + dz * 2, w * .6, .3); if (n > 5 && G.t - (this.t || 0) > .12) { this.t = G.t; SND.smp('impactGeneric_light_00' + (Math.random() < .5 ? 0 : 3), .3, rand(.7, .9), pan(h.x, h.z)); shake(.2); vib('pelle'); } }, get still() { return .36 * FX.cadence(); }, step: 2.4 },
+    U.uF.value.set(h.x + dx * 2, h.z + dz * 2, w * .6, .3); if (n > 5 && G.t - (this.t || 0) > .12) { this.t = G.t; SND.smp('impactGlass_medium_00' + (Math.random() < .5 ? 0 : 1), .3, rand(.7, .9), pan(h.x, h.z)); shake(.2); vib('pelle'); } }, get still() { return .36 * FX.cadence(); }, step: 2.4 },
   marteau: { down() { this.t = 0; this.tick(0); }, tick(dt) { // frappe tout de suite, puis en rythme
     this.t -= dt; if (this.t <= 0 && P.down) { this.t = .48 * FX.cadence() * (evo('marteau') ? .42 : 1); const h = P.h ? { ...P.h } : null; swing('marteau'); SND.whoosh(.16, 1.5); if (h) later(evo('marteau') ? .05 : .1, (x, z) => this.slam({ ...h, x, z }), h.x, h.z); } },
     slam(h0) { const h = P.down && P.h && save.cur === 'marteau' ? P.h : h0, r = size.marteau() * crit(h.x, h.y, h.z), x = h.x + h.nx * r * .15, z = h.z + h.nz * r * .15, y = h.i >= 0 ? h.y : 0; let n = 0;
@@ -103,7 +114,7 @@ const DO = {
   trou: { down(h) { if (cd.trou > 0) return no(); cd.trou = 1e9; swing('trou'); const y = Math.max(0, topAt(h.x, h.z)) * BH + 5.5; ACT.push({ k: 'trou', id: 'trou', x: h.x, z: h.z, y, m: muzzle(), t: 0, d: 0, ref: { x: h.x, y, z: h.z, eat: 2.4, f: 95, sw: 3.2, drag: 1.5, on() { } }, L: SND.loop(150, 1.4, 1.1, .35, 46) }); SND.sub(40, .6); SND.whoosh(.3, .8); } },
 };
 const no = () => { SND.nope(); vib('non'); emit('wait'); };
-const DD = { x: 0, y: 0, z: 0 }; /** Direction horizontale du regard (ou du doigt), pour savoir où pousser les briques. */
+const DD = { x: 0, y: 0, z: 0 }; /** Direction horizontale du regard (ou du doigt), pour savoir où pousser les blocs. */
 const flat = d => { const l = Math.hypot(d.x, d.z) || 1; P.dx = d.x / l; P.dz = d.z / l; };
 export function press(sx, sy) { const r = rayAt(sx, sy), h = aim(r.origin, r.direction), id = G.mode === 'title' ? 'main' : save.cur; if (!h && G.mode === 'title') return; Object.assign(DD, { x: r.direction.x, y: r.direction.y, z: r.direction.z }); flat(DD); Object.assign(P, { down: true, sx, sy, h, still: 0, t: 0, lh: h }); const d = DO[id]; d.down?.(h); if (h) d.stroke?.(h, P.dx, P.dz); else if (NEAR[id] && id !== 'aspirateur' && id !== 'marteau') { swing(id); SND.whoosh(.08, 1.6); } }
 export function drag(sx, sy) { P.sx = sx; P.sy = sy; }
@@ -139,7 +150,7 @@ const bots = []; function runBots(dt) {
   if (G.mode !== 'play') { for (const m of mdl.bots) m.visible = false; return; } const [nb] = save.rob; while (bots.length < nb) { const a = bots.length * 2.1; bots.push({ x: me.x + Math.cos(a) * 5, z: me.z + Math.sin(a) * 5, y: me.y + 14, i: -1, r: 0, w: rand(.4) }); }
   bots.forEach((b, n) => {
     const m = mdl.bots[n]; m.visible = true; b.w -= dt; if (Math.hypot(b.x - me.x, b.z - me.z) > 42) { const a = rand(6.28); b.x = me.x + Math.cos(a) * 7; b.z = me.z + Math.sin(a) * 7; b.y = me.y + 14; b.i = -1; }
-    if (b.i < 0 || g.st[b.i] === 2) { b.i = -1; if (b.w <= 0) { b.w = .1; b.i = nearest(b.x, b.z, i => g.kind[i] !== K.DUR && (i * 7919 + n * 131) % 3 > 0 && !bots.some(q => q !== b && q.i === i), 24); } }
+    if (b.i < 0 || g.st[b.i] === 2) { b.i = -1; if (b.w <= 0) { b.w = .1; b.i = nearest(b.x, b.z, i => g.kind[i] < K.DUR && (i * 7919 + n * 131) % 3 > 0 && !bots.some(q => q !== b && q.i === i), 24); } }
     if (b.i >= 0) { const dx = cx(b.i) - b.x, dz = cz(b.i) - b.z, d = Math.hypot(dx, dz), k = FX.robot(), v = 6 * k; let q = Math.atan2(dx, dz) - b.r; q = Math.atan2(Math.sin(q), Math.cos(q)); b.r += q * Math.min(1, dt * 12); if (d > .8) { const s = Math.min(d, v * dt); b.x += dx / d * s; b.z += dz / d * s; } else if (b.w <= 0) { b.w = .5 / k; b.h = 1; const o = { few: 1, soft: .4, bz: 0, bot: 1 }, x = cx(b.i), y = cy(b.i) + .6, z = cz(b.i); let e = save.rob[2]; smash(b.i, rand(-3, 3), rand(10, 15), rand(-3, 3), o); if (e) ball(x, y, z, 2.4, i => { if (e > 0 && g.kind[i] !== K.DUR && smash(i, rand(-3, 3), rand(10, 15), rand(-3, 3), o)) e--; }); b.i = -1; } }
     b.h = damp(b.h || 0, 0, 9, dt); b.y = damp(b.y, Math.max(0, topAt(b.x, b.z)) * BH, 14, dt); m.position.set(b.x, b.y + Math.abs(Math.sin(G.t * 11 + n)) * .16, b.z); m.rotation.set(b.h * .5, b.r, Math.sin(G.t * 11 + n) * .06); m.scale.setScalar(1.15);
   }); for (let n = bots.length; n < 5; n++) mdl.bots[n].visible = false;
