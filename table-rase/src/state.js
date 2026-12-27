@@ -12,7 +12,7 @@ export const runLater = () => { for (let i = Q.length - 1; i >= 0; i--) if (Q[i]
 export const clearLater = () => { Q.length = 0; };
 
 /* ---------- sauvegarde ---------- */
-const KEY = 'tablerase.v1', DEF = () => ({ v: 1, coins: 0, total: 0, tools: { main: [0, 0] }, robots: 0, robotV: 0, cur: 'main', world: 0, worlds: {}, inf: 0, best: 0, seen: {}, set: { sfx: .9, mus: .5, vib: true, shake: 1 } });
+const KEY = 'tablerase.v1', DEF = () => ({ v: 1, coins: 0, total: 0, tools: { main: [0, 0] }, robots: 0, robotV: 0, cur: 'main', world: 0, worlds: {}, inf: 0, best: 0, seen: {}, set: { sfx: .9, mus: .5, vib: true, shake: 1, look: 1 } });
 export let save = DEF(); let mem = false;
 export function load() { try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s?.v === 1) { const d = DEF(); save = { ...d, ...s, set: { ...d.set, ...s.set } }; } } catch { mem = true; } }
 export function store() { if (mem) return; try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { mem = true; } }

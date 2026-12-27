@@ -13,9 +13,16 @@ const ball = (x, y, z, r, c, sx = 1, sy = 1, sz = 1) => part(new THREE.SphereGeo
 const group = (...m) => { const g = new THREE.Group(); g.add(...m); return g; };
 const RED = '#e3262e', YEL = '#ffcb05', INK = '#23262d', WHITE = '#ffffff', WOOD = '#d9954f', STEEL = '#aeb9c6';
 
-const make = {
+export const make = {
   main() { // gant de dessin animé, index pointé
     const w = WHITE, m = mesh([caps(V(0, .5, .35), V(.05, 1.15, 2.9), .52, w), ball(.55, 1.35, 4.5, 1.5, w, 1.12, .82, 1.12), caps(V(1.05, 1.15, 2.95), V(1.1, 1.6, 3.7), .56, w), caps(V(1.95, 1.1, 3.5), V(1.8, 1.45, 4.2), .52, w), caps(V(-1.15, .85, 2.9), V(-.55, 1.2, 4.2), .5, w), rod(V(.7, 1.5, 5.5), V(1, 1.9, 7.6), 1.3, RED, 1.55), part(new THREE.TorusGeometry(1.36, .34, 10, 24), YEL, g => g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), V(.14, .19, 1).normalize())).translate(.7, 1.5, 5.6)), ...[-.18, .55, 1.28].map(x => caps(V(x, 2.5, 4), V(x + .08, 2.52, 4.9), .1, INK))]); m.rotation.y = .42; const g = group(m); g.rotation.order = 'YXZ'; return g;
+  },
+  gant() { // main droite vue par son propriétaire : doigts vers l'avant, pouce vers l'intérieur
+    const w = WHITE, m = mesh([ball(0, 0, 0, 1.45, w, 1.1, .62, 1.12), ...[[-1.05, .02, -2.7, .47], [-.02, .12, -3.05, .5], [1.02, 0, -2.6, .46]].map(([x, y, z, r]) => caps(V(x * .8, .08, -.9), V(x, y, z), r, w)), caps(V(-1.05, -.1, .1), V(-2.05, -.12, -1.35), .47, w), rod(V(0, 0, 1.35), V(0, 0, 3.4), 1.12, RED, 1.3), rod(V(0, 0, 3.3), V(0, 0, 13), 1.12, '#c21d25', 1.5), part(new THREE.TorusGeometry(1.2, .32, 10, 24), YEL, g => g.translate(0, 0, 1.45)), ...[-.62, 0, .62].map(x => caps(V(x, .84, -.55), V(x, .86, .35), .085, INK))]); return group(m);
+  },
+  godet() { // la pelle vue par celui qui la tient : manche vers soi, lame creuse relevée devant
+    const n = 14, P = [], q = (u, v) => { const a = (u - .5) * 1, c = Math.abs(a) * 2; return [a * (1 - v * .1), c ** 3 * .5 + (1 - v) ** 2 * .9, -v * 3.4 + c * c * .25]; }; for (let i = 0; i < n; i++) for (let j = 0; j < 8; j++) { const A = q(i / n, j / 8), B = q((i + 1) / n, j / 8), C = q((i + 1) / n, (j + 1) / 8), D = q(i / n, (j + 1) / 8); P.push(...A, ...B, ...C, ...A, ...C, ...D); } const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); b.computeVertexNormals(); const lip = new THREE.BoxGeometry(.9, .2, .34, 8, 1, 1), l = lip.attributes.position; for (let i = 0; i < l.count; i++) { const c = Math.abs(l.getX(i)) * 2; l.setXYZ(i, l.getX(i), l.getY(i) + c ** 3 * .5, l.getZ(i) - 3.4 + c * c * .25); } lip.computeVertexNormals();
+    const blade = mesh([part(b, RED), part(lip, STEEL)], { side: THREE.DoubleSide }), h = mesh([rod(V(0, .5, -.9), V(0, .35, 1.6), .42, STEEL), rod(V(0, .35, 1.2), V(0, 0, 9), .32, WOOD), rod(V(-1.2, 0, 9), V(1.2, 0, 9), .36, YEL)]); const g = group(blade, h); g.blade = blade; return g;
   },
   pelle() { // lame de largeur 1 (mise à l'échelle), manche à part
     const s = new THREE.Shape(); s.moveTo(-.5, 0); s.lineTo(.5, 0); s.lineTo(.5, 1.7); s.quadraticCurveTo(.5, 2.3, .4, 2.3); s.lineTo(-.4, 2.3); s.quadraticCurveTo(-.5, 2.3, -.5, 1.7); const g0 = new THREE.ExtrudeGeometry(s, { depth: .22, bevelEnabled: false, curveSegments: 5, steps: 1 }), p = g0.index ? g0.toNonIndexed() : g0; const sub = []; const a = p.attributes.position; for (let i = 0; i < a.count; i++) { const y = a.getY(i), x = a.getX(i); a.setZ(i, a.getZ(i) + y * .34 - Math.abs(x) * .9); } p.computeVertexNormals(); sub.push(part(p, RED));
@@ -42,7 +49,7 @@ const make = {
 };
 const POOL = {}; export const mdl = {};
 /** Un modèle prêt dans la scène, invisible. */
-export function initModels() { for (const k of ['main', 'pelle', 'marteau', 'aspirateur', 'bille', 'tornade', 'trou']) { mdl[k] = make[k](); mdl[k].visible = false; scene.add(mdl[k]); } mdl.sticks = Array.from({ length: 9 }, () => { const m = make.dynamite(); m.visible = false; scene.add(m); return m; }); mdl.bots = Array.from({ length: 5 }, () => { const m = make.robot(); m.visible = false; scene.add(m); return m; }); }
+export function initModels() { for (const k of ['main', 'bille', 'tornade', 'trou']) { mdl[k] = make[k](); mdl[k].visible = false; scene.add(mdl[k]); } mdl.sticks = Array.from({ length: 9 }, () => { const m = make.dynamite(); m.visible = false; scene.add(m); return m; }); mdl.bots = Array.from({ length: 5 }, () => { const m = make.robot(); m.visible = false; scene.add(m); return m; }); }
 /** Vignettes : chaque outil photographié pour son bouton. */
 export function thumbs(px = 168) {
   const rt = new THREE.WebGLRenderTarget(px, px, { samples: 4 }), sc = new THREE.Scene(), cm = new THREE.PerspectiveCamera(26, 1, .1, 200), out = {}, buf = new Uint8Array(px * px * 4), bx = new THREE.Box3(), l = new THREE.DirectionalLight(0xffffff, 1.9); l.position.set(-3, 6, 8); sc.add(l, new THREE.HemisphereLight(0xffffff, 0xb0a0c0, 1.35)); const P = { main: [.95, .5, .55], pelle: [-.75, .3, -.5], marteau: [-.7, .5, .3], aspirateur: [.35, -.55, 0], bille: [0, .4, 0], dynamite: [.25, -.35, .12], tornade: [.1, 0, .06], trou: [.5, 0, .1], robot: [.3, -.5, 0] }, old = renderer.getRenderTarget();

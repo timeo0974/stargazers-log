@@ -26,7 +26,7 @@ export function build(V, o) {
 const each = (i, f) => { const [w, d] = TYPES[g.ty[i]], b = g.W * g.D * g.y[i]; for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) f(g.x[i] + p + g.W * (g.z[i] + q) + b); };
 function exposed(i) {
   const [w, d] = TYPES[g.ty[i]], { W, D, H, occ } = g, x = g.x[i], y = g.y[i], z = g.z[i], b = W * D * y, A = W * D;
-  for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) if (y + 1 >= H || !occ[x + p + W * (z + q) + b + A]) return true;
+  for (let q = 0; q < d; q++) for (let p = 0; p < w; p++) { if (y + 1 >= H || !occ[x + p + W * (z + q) + b + A]) return true; if (y > 0 && !occ[x + p + W * (z + q) + b - A]) return true; }
   for (let p = 0; p < w; p++) if (z === 0 || z + d >= D || !occ[x + p + W * (z - 1) + b] || !occ[x + p + W * (z + d) + b]) return true;
   for (let q = 0; q < d; q++) if (x === 0 || x + w >= W || !occ[x - 1 + W * (z + q) + b] || !occ[x + w + W * (z + q) + b]) return true;
   return false;
@@ -86,11 +86,23 @@ export function ball(px, py, pz, r, f) {
   for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const dx = x + .5 - ox, dz = z + .5 - oz, d2 = dx * dx + dz * dz; if (d2 > R2) continue; for (let y = Math.min(y1, top[x + W * z] - 1); y >= y0; y--) { const i = occ[x + W * z + A * y] - 1; if (i < 0 || mark.a[i] === mark.e) continue; const dy = (y + .5) * BH - py; if (d2 + dy * dy > R2) continue; mark.a[i] = mark.e; out.push(i, Math.sqrt(d2 + dy * dy)); } }
   for (let k = 0; k < out.length; k += 2) if (g.st[out[k]] !== 2) f(out[k], out[k + 1]); return out.length / 2;
 }
-/** Rayon contre la grille : renvoie la première brique touchée, sinon le point au sol. */
-export function ray(o, d) {
-  const { W, D, H, occ, top } = g, tf = d.y < 0 ? -o.y / d.y : 1e9; let t0 = 0; const ymax = H * BH;
-  if (o.y > ymax && d.y < 0) t0 = (ymax - o.y) / d.y; const s = .22; for (let t = t0; t < tf; t += s) { const x = Math.floor(o.x + d.x * t + W / 2), z = Math.floor(o.z + d.z * t + D / 2), y = Math.floor((o.y + d.y * t) / BH); if (x < 0 || z < 0 || x >= W || z >= D || y >= H || y < 0) continue; if (y >= top[x + W * z]) continue; const i = occ[x + W * (z + D * y)] - 1; if (i >= 0) return { i, x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t }; }
-  return tf < 1e8 ? { i: -1, x: o.x + d.x * tf, y: 0, z: o.z + d.z * tf } : null;
+/** Rayon contre la grille, case par case. Renvoie la brique touchée (i), le point, la face (nx, ny, nz) et la distance t ; i = -1 pour le sol. */
+export function ray(o, d, max = 160) {
+  const { W, D, H, occ } = g, A = W * D, ox = o.x + W / 2, oy = o.y / BH, oz = o.z + D / 2, dx = d.x || 1e-9, dy = d.y / BH || 1e-9, dz = d.z || 1e-9; let t = 0, ax = -1;
+  const lo = (p, v, n) => v > 0 ? -p / v : (n - p) / v, hi = (p, v, n) => v > 0 ? (n - p) / v : -p / v, a = lo(ox, dx, W), b = lo(oy, dy, H), c = lo(oz, dz, D), t0 = Math.max(0, a, b, c), t1 = Math.min(max, hi(ox, dx, W), hi(oy, dy, H), hi(oz, dz, D));
+  if (t0 < t1) {
+    if (t0 > 0) ax = t0 === a ? 0 : t0 === b ? 1 : 2; t = t0; let x = Math.min(W - 1, Math.max(0, Math.floor(ox + dx * (t + 1e-6)))), y = Math.min(H - 1, Math.max(0, Math.floor(oy + dy * (t + 1e-6)))), z = Math.min(D - 1, Math.max(0, Math.floor(oz + dz * (t + 1e-6)))); const sx = Math.sign(dx), sy = Math.sign(dy), sz = Math.sign(dz); let tx = ((sx > 0 ? x + 1 : x) - ox) / dx, ty = ((sy > 0 ? y + 1 : y) - oy) / dy, tz = ((sz > 0 ? z + 1 : z) - oz) / dz;
+    for (let k = 0; k < 500 && t < t1; k++) { const i = occ[x + W * (z + D * y)] - 1; if (i >= 0) return { i, x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t, t, nx: ax === 0 ? -sx : 0, ny: ax === 1 ? -sy : 0, nz: ax === 2 ? -sz : 0 }; if (tx < ty && tx < tz) { x += sx; t = tx; tx += sx / dx; ax = 0; if (x < 0 || x >= W) break; } else if (ty < tz) { y += sy; t = ty; ty += sy / dy; ax = 1; if (y < 0 || y >= H) break; } else { z += sz; t = tz; tz += sz / dz; ax = 2; if (z < 0 || z >= D) break; } }
+  }
+  if (d.y < 0) { const q = -o.y / d.y; if (q < max) return { i: -1, x: o.x + d.x * q, y: 0, z: o.z + d.z * q, t: q, nx: 0, ny: 1, nz: 0 }; } return null;
+}
+/** Hauteur du premier dessus de brique sous le point (y compris sous une voûte). -1 si le point est dans une brique. */
+export function under(x, z, y) { const { W, D, H, occ } = g, a = Math.floor(x + W / 2), b = Math.floor(z + D / 2); if (a < 0 || b < 0 || a >= W || b >= D) return -99; let k = Math.min(H - 1, Math.floor(y / BH)); const c = a + W * b, A = W * D; if (k < 0) return 0; if (occ[c + A * k]) return -1; while (k > 0 && !occ[c + A * (k - 1)]) k--; return k * BH; }
+/** Le corps du joueur (rayon r, hauteur h) tient-il en x, z ? gy : sol le plus haut atteignable à moins de step au-dessus des pieds. */
+export function stand(x, z, y, r, h, step) {
+  const { W, D, H, occ } = g, A = W * D, x0 = Math.max(0, Math.floor(x - r + W / 2)), x1 = Math.min(W - 1, Math.floor(x + r + W / 2)), z0 = Math.max(0, Math.floor(z - r + D / 2)), z1 = Math.min(D - 1, Math.floor(z + r + D / 2)), c = Math.min(H, Math.max(0, Math.floor((y + step) / BH + 1e-4))); let gy = 0;
+  for (let b = z0; b <= z1; b++) for (let a = x0; a <= x1; a++) { const q = a + W * b; let k = c; while (k > 0 && !occ[q + A * (k - 1)]) k--; if (k * BH > gy) gy = k * BH; }
+  const base = Math.max(y, gy) + h; for (let b = z0; b <= z1; b++) for (let a = x0; a <= x1; a++) { const q = a + W * b; for (let k = c; k < H && k * BH < base; k++) if (occ[q + A * k]) return { gy, ok: false }; } return { gy, ok: true };
 }
 /** Brique restante la plus proche d'un point. */
 export function nearest(px, pz, avoid) { let b = -1, m = 1e9; for (let i = 0; i < g.n; i++) if (g.st[i] === 1) { const dx = cx(i) - px, dz = cz(i) - pz, q = dx * dx + dz * dz + (avoid ? avoid(i) : 0); if (q < m) { m = q; b = i; } } return b; }

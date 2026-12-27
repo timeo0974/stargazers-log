@@ -32,11 +32,36 @@ h1,h2,#cn,#pc,#combo b,.brick,#ban b,.cost{font-family:"Bagel Fat One",Figtree,s
 #combo b{font-size:2.6rem;line-height:1;display:block}
 #combo span{font-size:.95rem;font-weight:800}
 #combo.on{opacity:1}
-#find{position:absolute;left:50%;bottom:calc(11.4rem + var(--b));transform:translateX(-50%);font-size:1.1rem}
+#find{position:absolute;left:50%;bottom:calc(17.6rem + var(--b));white-space:nowrap;transform:translateX(-50%);font-size:1.1rem}
 
 #low{position:absolute;left:0;right:0;bottom:calc(.75rem + var(--b));display:flex;flex-direction:column;align-items:center;gap:.6rem;padding:0 calc(.4rem + var(--r)) 0 calc(.4rem + var(--l))}
-#hint{background:var(--ink);color:#fff;padding:.42rem .8rem;border-radius:4px;font-size:.95rem;opacity:0;transition:opacity .3s;text-align:center}
+#hint{position:absolute;left:50%;top:calc(10.2rem + var(--t));transform:translateX(-50%);width:max-content;max-width:min(17rem,74vw);background:var(--ink);color:#fff;padding:.42rem .8rem;border-radius:4px;font-size:.95rem;opacity:0;transition:opacity .3s;text-align:center;text-wrap:balance}
 #hint.on{opacity:1}
+/* Viseur : quatre tenons qui s'écartent quand une brique est à portée */
+#aim{position:absolute;left:50%;top:50%;width:0;height:0}
+#cross{position:absolute;left:0;top:0}
+#cross::before{content:"";position:absolute;left:-1.05rem;top:-1.05rem;width:2.1rem;height:2.1rem;box-sizing:border-box;border:3px solid #fff;border-radius:50%;outline:2px solid #1c1733a0;box-shadow:inset 0 0 0 2px #1c173370;opacity:.55;transform:scale(.34);transition:transform .12s,opacity .12s,border-color .12s}
+#cross.in::before{transform:scale(.8);opacity:1}
+#cross.hit::before{transform:scale(1);opacity:1;border-color:var(--yel)}
+#cross.wait::before{opacity:.3}
+#cross.off::before{opacity:0}
+#arrow{position:absolute;left:0;top:0;opacity:0;transition:opacity .2s}
+#arrow.on{opacity:1}
+#arrow i{position:absolute;left:-1rem;top:-6.4rem;width:2rem;height:1.7rem;background:var(--yel);clip-path:polygon(50% 0,100% 100%,50% 74%,0 100%)}
+#arrow::before{content:"";position:absolute;left:-1.25rem;top:-6.72rem;width:2.5rem;height:2.2rem;background:var(--ink);clip-path:polygon(50% 0,100% 100%,50% 76%,0 100%)}
+/* Pouces */
+#pad{position:absolute;left:0;right:0;bottom:calc(9.1rem + var(--b));height:0}
+#stick{position:fixed;left:calc(4.9rem + var(--l));top:calc(100% - 13.9rem - var(--b));width:0;height:0;opacity:.75}
+#stick::before{content:"";position:absolute;left:-3.4rem;top:-3.4rem;width:6.8rem;height:6.8rem;box-sizing:border-box;border-radius:50%;border:3px solid #fff;background:#1c173366}
+#stick.on{opacity:1}
+#knob{position:absolute;left:-1.6rem;top:-1.6rem;width:3.2rem;height:3.2rem;border-radius:50%;background:#fff;box-shadow:0 4px 0 #b9b2cf}
+#use{position:absolute;right:calc(1rem + var(--r));bottom:0;width:6.6rem;height:6.6rem;border-radius:50%;background:var(--red);box-shadow:0 7px 0 var(--red2);display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none}
+#use.on{transform:translateY(5px);box-shadow:0 2px 0 var(--red2);background:var(--yel)}
+#use img{width:4.5rem;height:4.5rem;pointer-events:none;-webkit-user-drag:none}
+#use .cd{position:absolute;inset:0;background:#1c1733c4;transform-origin:50% 0;transform:scaleY(0)}
+#jump{position:absolute;right:calc(7.1rem + var(--r));bottom:4.5rem;width:3.4rem;height:3.4rem;border-radius:50%;touch-action:none}
+#jump i{width:1.25rem;height:1.1rem;background:var(--ink);clip-path:polygon(50% 0,100% 58%,70% 58%,70% 100%,30% 100%,30% 58%,0 58%)}
+.pc #pad{display:none}
 #chips{display:flex;gap:.4rem;justify-content:center;width:100%;max-width:27rem}
 .chip{flex:1 1 0;min-width:0;min-height:max(2.9rem,46px);background:#ffffffd9;border-radius:5px;box-shadow:0 4px 0 #1c173340;padding:.28rem .5rem .3rem;display:grid;grid-template-columns:1fr auto;align-items:center;text-align:left;gap:0 .3rem;font-size:.82rem;line-height:1.15}
 .chip .cost{font-size:1.02rem;display:flex;align-items:center;gap:.22rem;white-space:nowrap}
@@ -102,10 +127,11 @@ h1,h2,#cn,#pc,#combo b,.brick,#ban b,.cost{font-family:"Bagel Fat One",Figtree,s
 
 /* Paysage : tout tient sur une ligne en bas */
 @media (orientation:landscape){
-  #low{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);align-items:end;gap:.5rem .7rem;max-width:62rem;margin:0 auto}
-  #hint{grid-column:1/3;justify-self:center}#dock{grid-column:1;grid-row:2;max-width:none}#chips{grid-column:2;grid-row:2;max-width:none;padding-bottom:4px}
-  #mini{width:7rem}#find{bottom:calc(6.6rem + var(--b))}#ban{top:20%}
+  #low{gap:.45rem;bottom:calc(.55rem + var(--b));padding:0}
+  #dock,#chips{max-width:23.5rem}.tool{height:max(2.9rem,46px)}.chip{min-height:max(2.6rem,44px);padding:.2rem .5rem}
+  #pad{bottom:calc(1.1rem + var(--b))}#stick{top:calc(100% - 5.6rem - var(--b));left:calc(5.2rem + var(--l))}#use{right:calc(1.2rem + var(--r))}
+  #hint{top:calc(4.4rem + var(--t))}#jump{right:calc(6.3rem + var(--r));bottom:6.2rem}#mini{width:7rem}#find{bottom:calc(7.6rem + var(--b));font-size:1rem}#ban{top:18%}#arrow i{top:-5.2rem}#arrow::before{top:-5.52rem}
   #title{bottom:calc(4vh + var(--b));flex-direction:row;justify-content:center}#win{bottom:calc(1rem + var(--b));gap:.45rem}#win h1{top:calc(3vh + var(--t));font-size:min(3.6rem,13vh)}#next{margin-top:.5rem;font-size:1.25rem}
 }
 @media (prefers-reduced-motion:reduce){.tool.buy{animation:none}#ban div,#win h1{animation:none}}
-.tool.own img[data-t=tornade],.tool.next img[data-t=tornade]{filter:brightness(.55) saturate(2.2)}
+.tool.own img[data-t=tornade],#use img[data-t=tornade],.tool.next img[data-t=tornade]{filter:brightness(.55) saturate(2.2)}

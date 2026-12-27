@@ -36,6 +36,7 @@ export const SND = {
   sub(f, g) { if (!ready) return; const o = A.createOscillator(), v = A.createGain(), t = A.currentTime; o.frequency.setValueAtTime(f * 2.4, t); o.frequency.exponentialRampToValueAtTime(f * .55, t + .28); v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(.001, t + .4); o.connect(v); v.connect(sfx); o.start(t); o.stop(t + .42); },
   thud(k = 1, p = 0) { SND.smp('impactPunch_heavy_00' + (Math.random() < .5 ? 0 : 2), .5 * k, rand(.8, 1), p); }, whoosh(g = .4, r = 1) { SND.smp('whoosh-5', g, r); },
   crumble(n) { const k = clamp(n / 120, .3, 1); SND.smp('ground_slam-3', .5 * k, .8); SND.smp('impactPlank_medium_002', .6 * k, .7, 0, .05); for (let i = 0; i < 14 * k; i++) SND.play(clacks[i % 9], .16, rand(.55, .9), rand(-.5, .5), rand(.6)); },
+  step(g) { if (ready) SND.play(clacks[Math.random() * 9 | 0], .1 * g + .03, rand(.5, .66), rand(-.2, .2)); }, hop() { SND.play(pluck, .16, 1.1); SND.smp('impactSoft_heavy_001', .2, 1.5); },
   zone(n) { const b = n % 5; [0, 2, 4].forEach((s, i) => SND.play(pluck, .32, hz(semis(b + s + 3)), 0, i * .075)); SND.play(tinkB, .1, .75, 0, .2); },
   click() { SND.smp('switch2', .4, rand(.95, 1.05)); SND.play(clacks[0], .15, 1); }, nope() { SND.smp('impactSoft_heavy_001', .4, .8); }, buy() { SND.smp('metalLatch', .4, 1.1); [0, 4, 7, 12, 16].forEach((s, i) => SND.play(pluck, .34, hz(s + 3), 0, i * .06)); },
   tool() { SND.smp('impactBell_heavy_001', .4, 1.2); [0, 7, 12, 16, 19, 24].forEach((s, i) => SND.play(pluck, .36, hz(s), 0, .05 + i * .075)); },

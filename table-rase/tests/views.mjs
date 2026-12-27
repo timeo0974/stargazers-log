@@ -1,3 +1,4 @@
-import { open, ALL } from './lib.mjs'; const land = process.argv[2] === 'l'; const a = await open('test', { save: { ...ALL, coins: 1234, cur: 'marteau', seen: { marteau: 9, cam: 1 } }, w: land ? 844 : 640, h: land ? 390 : 560 });
-for (let i = 0; i < 8; i++) { await a.ev(i => { TR.save.inf = Math.max(0, i - 6); TR.go(Math.min(6, i)); TR.U.uBuild.value = 99; TR.G.mode = 'x'; document.getElementById('hud').hidden = true; document.getElementById('ban').replaceChildren(); TR.cam.tp = 1; TR.cam.td = TR.X.fitDist(TR.g.W, TR.g.D, 1); TR.step(200); TR.cam.tz = -3; }, i); await a.step(60); await a.shot('v' + i); }
-await a.end();
+// Vue de départ de chaque monde, à hauteur d'yeux : node tests/views.mjs p|l
+import { open, ALL } from './lib.mjs'; const land = process.argv[2] === 'l';
+await Promise.all([[0, 1], [2, 3], [4, 5], [6, 7]].map(async ws => { const a = await open('test', { save: { ...ALL, coins: 1234, cur: 'marteau', seen: { marteau: 9, walk: 1, look: 99, map: 1 } }, w: land ? 844 : 390, h: land ? 390 : 844 });
+  for (const i of ws) { await a.ev(i => { TR.save.inf = Math.max(0, i - 6); TR.go(Math.min(6, i)); }, i); await a.step(250); await a.ev(() => document.getElementById('ban').replaceChildren()); await a.shot('v' + i); console.log(i, await a.ev(() => { TR.draw(); const r = TR.X.renderer.info; r.autoReset = false; r.reset(); TR.draw(); const o = [r.render.calls, r.render.triangles, JSON.stringify(TR.X.drawn), TR.g.n]; r.autoReset = true; return o.join(' '); })); } await a.end(); }));
