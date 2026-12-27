@@ -1,4 +1,5 @@
 // Le menu : atelier (achats), arbre de compétences, album des dessins, réglages.
+import { view } from './gfx.js';
 import { G, save, store, wipe, num, court } from './state.js';
 import { TOOLS, own, lv, evo, upCost, evoCost, EQ, ROB, eq, eqCost, robCost, SK, NODES, sk, points, ouvert, peut, apprend, niveau, seuil, NIV, ALB, vus } from './progres.js';
 import { DESSINS, TOTAL } from './worlds.js';
@@ -31,8 +32,8 @@ const niv = l => 'niveau ' + (l + 1), titre = t => el('h2', '', t), PAGES = {
     return [titre('Équipement'), own('pelle') ? E : el('p', 'note', 'S’ouvre avec la pelle.'), titre('Robots'), own('marteau') ? R : el('p', 'note', 'S’ouvre avec le marteau.'), titre('Outils'), ...L];
   },
   arbre() {
-    const N = niveau(), a = seuil(N), b = seuil(N + 1), p = points(), h = el('div', 'nivo', `<b>Niveau ${N}</b><span>${p ? `${p} point${p > 1 ? 's' : ''} à placer` : `encore ${num(b - save.n)} briques`}</span><div><i style="transform:scaleX(${((save.n - a) / (b - a)).toFixed(3)})"></i></div>`), T = el('div', 'foret');
-    const XY = [[50, 86], [22, 61.5], [78, 61.5], [22, 37], [78, 37], [50, 12.5]], LI = [[0, 1], [0, 2], [1, 3], [2, 4], [3, 5], [4, 5]];
+    const N = niveau(), a = seuil(N), b = seuil(N + 1), p = points(), h = el('div', 'nivo', `<b>Niveau ${N}</b><span>${p ? `${p} point${p > 1 ? 's' : ''} à placer` : `encore ${b - save.n < 1e5 ? num(b - save.n) : court(b - save.n)} briques`}</span><div><i style="transform:scaleX(${((save.n - a) / (b - a)).toFixed(3)})"></i></div>`), T = el('div', 'foret');
+    const g = view.bas ? 26 : 22, XY = [[50, 86], [g, 61.5], [100 - g, 61.5], [g, 37], [100 - g, 37], [50, 12.5]], LI = [[0, 1], [0, 2], [1, 3], [2, 4], [3, 5], [4, 5]];
     for (const B of SK) {
       const f = el('section', 'branche'); f.style.setProperty('--c', B.c); f.style.setProperty('--d', B.d); f.append(el('div', 'fil', `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${LI.map(([i, j]) => { const [x, y] = XY[i], [X, Y] = XY[j], on = sk(B.L[i].id) > 0, m = j === 5 ? 24.5 : 74; return `<path class="${on ? 'on' : ''}" d="M${x} ${y}V${x === X ? Y : m}${x === X ? '' : `H${X}V${Y}`}"/>`; }).join('')}</svg>`));
       B.L.forEach((s, i) => { const r = sk(s.id), n = el('button', 'nd' + (r ? ' su' : ouvert(s) ? ' ouvert' : ' clos') + (peut(s) ? ' peut' : '') + (i === 5 ? ' cime' : '') + (choisi === s.id ? ' sel' : ''), icon(s.id) + `<span class="rg">${Array.from({ length: s.r }, (_, q) => `<i class="${q < r ? 'on' : ''}"></i>`).join('')}</span>`); n.style.left = XY[i][0] + '%'; n.style.top = XY[i][1] + '%'; n.setAttribute('aria-label', `${s.n}, rang ${r} sur ${s.r}`); n.onclick = () => { choisi = s.id; SND.click(); vib('tap'); dessine(); }; f.append(toc(n)); });

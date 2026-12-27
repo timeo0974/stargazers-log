@@ -35,6 +35,10 @@ Briques spéciales : dorée (20 tenons), noire à points orange (explose), arc-e
 24 576 × 24 576 parcelles de 48 × 32 tenons, refermé sur lui-même, en huit décors. Rien n'est stocké : une parcelle est recalculée depuis son adresse, toujours pareille. Seules les 5 × 5 parcelles autour du joueur existent en détail ; au-delà, des blocs simplifiés jusqu'à l'horizon. Les briques déjà enlevées sont gardées dans le navigateur, parcelle par parcelle.
 Le total affiché vient d'une moyenne mesurée (2 168 briques par parcelle, sur 21 333 tirées au hasard, ± 10) : c'est une estimation, pas un compte.
 
+### Téléphone couché
+
+Réglé sur l'iPhone 15 : 852 × 393 (plein écran), 852 × 343 et 734 × 343 (Safari), 734 × 290 (page avec un bandeau au-dessus). Rien sous l'encoche, textes d'au moins 12 px, boutons d'au moins 44 px de haut. Les améliorations n'apparaissent au-dessus des outils que quand on peut les payer, pour garder la vue dégagée ; elles sont toutes dans l'Atelier.
+
 ### Vibrations
 
 Android : `navigator.vibrate`. iPhone : Safari n'a pas cette fonction ; un interrupteur invisible (`<input type="checkbox" switch>`) posé sur l'écran et les boutons fait « toc » quand un doigt le touche. Depuis iOS 26.5, un script ne peut plus le déclencher seul : il ne reste que les touchers brefs. PC : rien.
@@ -49,7 +53,9 @@ node tests/monde.mjs glisse                 # la fenêtre glisse sans erreur (au
 node tests/competences.mjs force            # effet mesuré de chaque compétence (butin, corps, chaos)
 node tests/ameliorations.mjs main pelle     # effet mesuré de chaque amélioration et évolution (aussi : eq, rob)
 node tests/vibre.mjs                        # vibrations : Android, iPhone imité, réglage « Non »
-node tests/tactile.mjs p                    # vrais événements tactiles (p portrait, l paysage)
+node tests/tactile.mjs p                    # vrais événements tactiles (p portrait, l paysage, i iPhone 15 couché)
+node tests/iphone.mjs                       # iPhone 15 couché : six tailles réelles, encoche, chevauchements, textes d'au moins 12 px
+node tests/rotation.mjs                     # iPhone 15 : rotation en jeu, encoche non signalée, fiches de l'arbre, ciel
 node tests/pc.mjs                           # souris et clavier, avec et sans capture
 node tests/marche.mjs                       # marcheur fou : jamais hors du monde ni dans une brique
 node tests/hud.mjs                          # interface sur plusieurs écrans, chevauchements
