@@ -62,7 +62,7 @@ export const BIO = {
 /* ---------- les monuments de l'histoire, dans les neuf régions du départ ----------
    r : région autour du départ. o : [objet, x, z, rayon dégagé, sol, ...paramètres]. h : cœurs [x, z, couche au-dessus du sol]. b : ronds dégagés en plus [x, z, rayon]. En éclats dans la région. */
 export const MON = [
-  { r: [0, 0], o: [['lanterne', 72, 40, 7, 'orange']], h: [[72, 40, 3]], b: [[72, 53, 7]] },
+  { r: [0, 0], o: [['lanterne', 72, 40, 7, 'orange']], h: [[72, 40, 3]], b: [[72, 55, 8.5]] },
   { r: [1, 0], o: [['cage', 13, 74, 6.5, 'clair', 'ciel'], ['cage', 35, 74, 6.5, 'clair', 'rose'], ['cage', 24, 86, 6.5, 'clair', 'violet']], h: [[13, 74, 5], [35, 74, 5], [24, 86, 5]] },
   { r: [0, -1], o: [['clocher', 74, 80, 11, 'gris']], h: [[74, 80, 23]] },
   { r: [-1, -1], o: [['givre', 105, 75, 5, 'blanc', .9], ['givre', 113, 87, 5, 'blanc', .8], ['givre', 121, 73, 5, 'blanc', 1], ['givre', 128, 87, 5, 'blanc', .9, 1], ['givre', 136, 76, 5, 'blanc', .8]], h: [[128, 87, 3]] },

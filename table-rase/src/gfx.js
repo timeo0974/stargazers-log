@@ -87,7 +87,7 @@ void main(){
 #endif
   vec3 c0=brin(a,t); c0=mix(c0,vec3(.86,.72,.48)*(.75+.35*step(.5,fract((haut?ac:l.y)*9.+al*16.))),fil*.85*step(k,1.5)); c0*=1.-.3*dent;
   vec3 c=eclaire(c0*mix(.3,1.,cr),N,T,V,A,sh,(1.-fer)*(k>.5&&k<1.5?2.6:1.));
-  if(fer>.01){ vec3 R=reflect(-V,G0); vec3 m=mix(uHor*.5,uZen,smoothstep(-.2,.8,R.y))*.42+uSunC*(pow(max(dot(R,uSun),0.),30.)*1.6*sh+.12*max(dot(G0,uSun),0.)*sh); c=mix(c,m*vec3(.82,.88,1.)*mix(.6,1.,A),fer); }
+  if(fer>.01){ vec3 R=reflect(-V,G0); vec3 m=mix(uHor*.5,uZen,smoothstep(-.2,.8,R.y)); m=mix(vec3(dot(m,vec3(.3,.6,.1))),m,.35)*(.22+.2*hh(floor(vP.xy*3.+vP.z*2.)))+uSunC*(pow(max(dot(R,uSun),0.),30.)*1.6*sh+.12*max(dot(G0,uSun),0.)*sh); c=mix(c,m*vec3(.82,.88,1.)*mix(.6,1.,A),fer); }
   if(k>.5&&k<1.5) c+=vec3(1.,.72,.25)*(.25+.75*pow(.5+.5*sin(t*40.+uT*3.),8.))*.5*A*cr;
   if(k>1.5&&k<2.5){ float e=.55+.45*sin(uT*5.+vR*9.+al*2.); c+=(vec3(2.4,.62,.06)*pow(1.-cr,1.4)+vec3(1.5,.3,.03)*smoothstep(.82,.95,t))*e*(.55+.6*exp(-dot(l,l))); } // braises entre les brins
   if(k>4.5){ float e=.8+.2*sin(uT*2.6); c=mix(c,vec3(1.,.74,.32)*1.35,.5)+vec3(1.6,1.05,.4)*(.35+.65*(1.-cr))*e; }

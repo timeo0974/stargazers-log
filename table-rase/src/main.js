@@ -24,7 +24,7 @@ const qs = new URLSearchParams(location.search); G.manual = qs.has('test'); cons
 const reset = () => { clearLater(); clearLoose(); T.resetPlay(); X.clearFX(); X.beam(0, 0, 0, false); G.slow = 1; G.hit = 0; U.uHi.value = 0; G.nb = -1; winT = lost = 0; };
 const parcelle = () => { const p = save.pos; return p ? [wrap(Math.floor(p[0] / PW), NPX), wrap(Math.floor(p[1] / PD), NPZ)] : HOME; }, dans = (v, n) => wrap(v, n) - n / 2; // le monde se referme : un pas au-delà du bord ramène de l'autre côté
 export function go() {
-  const p = save.pos, [px, pz] = parcelle(); H.migre(); MO.open(px, pz); reset(); M.ciel = regionOf(px, pz).B; X.buildScene(); if (p) P1.place(dans(p[0], PW), dans(p[1], PD), p[2]); else P1.place(0, 9, 0); U.uBuild.value = 99;
+  const p = save.pos, [px, pz] = parcelle(); H.migre(); MO.open(px, pz); reset(); M.ciel = regionOf(px, pz).B; X.buildScene(); if (p) P1.place(dans(p[0], PW), dans(p[1], PD), p[2]); else P1.place(0, 14, 0); U.uBuild.value = 99;
   Object.assign(cam, { of: 62, x: me.x, tx: me.x, z: me.z, tz: me.z, y: p ? 26 : 62, d: p ? 60 : 120, td: p ? 40 : 96, yaw: me.yaw, tyaw: me.yaw, pitch: .16, tp: .1, k: 1.2, fp: 0, tfp: 0 }); G.mode = 'intro'; introT = p ? 1.8 : 4.4; stick(0, 0); G.S = MO.slotAt(me.x, me.z); H.ouvre(); UI.enter(); UI.mode('intro'); UI.refresh(); SND.whoosh(.3, .7);
   if (!p) UI.banner('Table rase', `${num(TOTAL)} bottes de paille. Réveille-les toutes.`, 3); else if (save.n) UI.banner(M.ciel.nom, `Niveau ${PR.niveau()}`, 1.6);
 }

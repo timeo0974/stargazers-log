@@ -72,13 +72,19 @@ export const P = { down: false, sx: 0, sy: 0, h: null, lh: null, dx: 0, dz: -1, 
 let loopS = null, ref = null, hov = null; const O = { x: 0, y: 0, z: 0 }, N = { x: 0, y: 0, z: 0 };
 /** Portée de chaque outil, en éclats. */
 export const REACH = { main: 10.5, pelle: 11.5, marteau: 13, aspirateur: 24, bille: 80, dynamite: 75, tornade: 85, trou: 110 }; const NEAR = { main: 1, pelle: 1, marteau: 1, aspirateur: 1 }, reach = id => REACH[id] * (NEAR[id] ? FX.portee() : 1);
+/** Rien dans le viseur : la main se rabat sur la botte la plus proche devant soi. Tant qu'il en reste une à portée, garder appuyé finit par l'arracher ; bien viser va plus vite (vite : sans attendre). */
+let dv = { t: -1, i: -1, id: '' };
+function devant(o, d, R) {
+  const l = Math.hypot(d.x, d.z); if (l < .2 || d.y > .75) return null; if (dv.t !== G.t || dv.id !== save.cur || dv.i >= 0 && g.st[dv.i] !== 1) { const fx = d.x / l, fz = d.z / l, dur = sk('dur'); let b = -1, m = 1e9; ball(o.x, o.y - 1, o.z, R, i => { if (g.st[i] !== 1 || g.kind[i] === K.DUR && !dur) return; const x = cx(i) - o.x, y = cy(i) + .6 - o.y, z = cz(i) - o.z, f = x * fx + z * fz, a = Math.abs(x * fz - z * fx); if (f < 1.4 || a > f * .9 + .8) return; const e = f + a * .7 + Math.abs(y - d.y / l * f) * .25; if (e < m) { m = e; b = i; } }); dv = { t: G.t, i: b, id: save.cur }; }
+  const b = dv.i; return b < 0 ? null : { i: b, x: cx(b), y: cy(b) + .7, z: cz(b), t: Math.hypot(cx(b) - o.x, cy(b) - o.y, cz(b) - o.z), nx: 0, ny: 1, nz: 0 };
+}
 /** Ce que vise le rayon o→d. De près, un petit coup de pouce attrape le bloc la plus proche du viseur. */
-function aim(o, d) {
+function aim(o, d, vite) {
   if (G.mode === 'title') return ray(o, d, 400); const id = save.cur, R = reach(id), h = ray(o, d, R); if (h && h.i >= 0) return h;
-  if (NEAR[id]) { const q = Math.min(h ? h.t : R, R) * .72; let b = -1, m = 1e9, T = 0; ball(o.x + d.x * q, o.y + d.y * q, o.z + d.z * q, R * .42, i => { if (g.st[i] !== 1) return; const x = cx(i) - o.x, y = cy(i) + .6 - o.y, z = cz(i) - o.z, t = x * d.x + y * d.y + z * d.z; if (t < .4 || t > R) return; const e = Math.hypot(x - d.x * t, y - d.y * t, z - d.z * t); if (e < 1.3 + t * .24 && e + t * .1 < m) { m = e + t * .1; b = i; T = t; } }); if (b >= 0) return { i: b, x: cx(b), y: cy(b) + .7, z: cz(b), t: T, nx: 0, ny: 1, nz: 0 }; return h; }
+  if (NEAR[id]) { const q = Math.min(h ? h.t : R, R) * .72; let b = -1, m = 1e9, T = 0; ball(o.x + d.x * q, o.y + d.y * q, o.z + d.z * q, R * .42, i => { if (g.st[i] !== 1) return; const x = cx(i) - o.x, y = cy(i) + .6 - o.y, z = cz(i) - o.z, t = x * d.x + y * d.y + z * d.z; if (t < .4 || t > R) return; const e = Math.hypot(x - d.x * t, y - d.y * t, z - d.z * t); if (e < 1.3 + t * .24 && e + t * .1 < m) { m = e + t * .1; b = i; T = t; } }); if (b >= 0) return { i: b, x: cx(b), y: cy(b) + .7, z: cz(b), t: T, nx: 0, ny: 1, nz: 0 }; return (vite || G.vide > .2) && devant(o, d, Math.min(R, 13)) || h; }
   const q = h ? h.t : 34, x = clamp(o.x + d.x * q, -g.W / 2 + 4, g.W / 2 - 4), z = clamp(o.z + d.z * q, -g.D / 2 + 4, g.D / 2 - 4); return { i: -1, x, y: Math.max(0, topAt(x, z)) * BH, z, t: 34, nx: 0, ny: 1, nz: 0 };
 }
-const hit = (sx, sy) => { const r = rayAt(sx, sy); return aim(r.origin, r.direction); };
+const hit = (sx, sy) => { const r = rayAt(sx, sy); return aim(r.origin, r.direction, true); };
 /** Pour le viseur : y a-t-il un bloc à portée ? */
 export const inReach = (sx, sy) => { const h = hit(sx, sy); return !!h && h.i >= 0 && (NEAR[save.cur] ? 1 : 2); };
 export function stopTool() { P.down = false; loopS?.stop(); loopS = null; if (ref) { const r = ref; ref = null; later(.35, () => { r.dead = true; }); r.f *= 1.6; } }
@@ -116,7 +122,7 @@ const DO = {
 const no = () => { SND.nope(); vib('non'); emit('wait'); };
 const DD = { x: 0, y: 0, z: 0 }; /** Direction horizontale du regard (ou du doigt), pour savoir où pousser les blocs. */
 const flat = d => { const l = Math.hypot(d.x, d.z) || 1; P.dx = d.x / l; P.dz = d.z / l; };
-export function press(sx, sy) { const r = rayAt(sx, sy), h = aim(r.origin, r.direction), id = G.mode === 'title' ? 'main' : save.cur; if (!h && G.mode === 'title') return; Object.assign(DD, { x: r.direction.x, y: r.direction.y, z: r.direction.z }); flat(DD); Object.assign(P, { down: true, sx, sy, h, still: 0, t: 0, lh: h }); const d = DO[id]; d.down?.(h); if (h) d.stroke?.(h, P.dx, P.dz); else if (NEAR[id] && id !== 'aspirateur' && id !== 'marteau') { swing(id); SND.whoosh(.08, 1.6); } }
+export function press(sx, sy) { const r = rayAt(sx, sy), h = aim(r.origin, r.direction, true), id = G.mode === 'title' ? 'main' : save.cur; if (!h && G.mode === 'title') return; Object.assign(DD, { x: r.direction.x, y: r.direction.y, z: r.direction.z }); flat(DD); G.vide = 0; Object.assign(P, { down: true, sx, sy, h, still: 0, t: 0, lh: h }); const d = DO[id]; d.down?.(h); if (h) d.stroke?.(h, P.dx, P.dz); else if (NEAR[id] && id !== 'aspirateur' && id !== 'marteau') { swing(id); SND.whoosh(.08, 1.6); } }
 export function drag(sx, sy) { P.sx = sx; P.sy = sy; }
 export function release() { if (!P.down) return; DO[G.mode === 'title' ? 'main' : save.cur].up?.(); stopTool(); }
 export const hover = (sx, sy) => { hov = sx === null ? null : { sx, sy }; };
@@ -180,7 +186,7 @@ export function update(dt) {
   if (P.down && dt > 0) { // entre deux images, on échantillonne tout l'arc balayé par le regard ou le doigt
     P.t += dt; const r = rayAt(P.sx, P.sy), a = DD.x, b = DD.y, c = DD.z, e = r.direction, w = Math.acos(clamp(a * e.x + b * e.y + c * e.z, -1, 1)), n = clamp(Math.ceil(w / (G.mode === 'title' ? .014 : .05)), 1, 14); O.x = r.origin.x; O.y = r.origin.y; O.z = r.origin.z; const ex = e.x, ey = e.y, ez = e.z; P.still += dt; let got = null;
     for (let k = 1; k <= n; k++) { const q = k / n; N.x = lerp(a, ex, q); N.y = lerp(b, ey, q); N.z = lerp(c, ez, q); const l = Math.hypot(N.x, N.y, N.z); N.x /= l; N.y /= l; N.z /= l; const h = aim(O, N); if (!h) continue; got = P.h = h; if (!T.stroke) continue; flat(N); const o = P.lh, mv = o ? Math.hypot(h.x - o.x, h.y - o.y, h.z - o.z) : 9; if (mv > T.step || P.still > T.still) { P.still = 0; P.lh = h; T.stroke(h, P.dx, P.dz); } }
-    if (!got) { P.h = null; if (T.stroke && P.still > T.still * 1.6) { P.still = 0; swing(id); } } DD.x = ex; DD.y = ey; DD.z = ez;
+    G.vide = got && got.i >= 0 ? 0 : (G.vide || 0) + dt; if (!got) { P.h = null; if (T.stroke && P.still > T.still * 1.6) { P.still = 0; swing(id); } } DD.x = ex; DD.y = ey; DD.z = ez;
   }
   T.tick?.(dt); for (let k = ACT.length - 1; k >= 0; k--) if (LIVE[ACT[k].k](ACT[k], dt)) ACT.splice(k, 1); runBots(dt); support(collapse); pose(dt);
 }

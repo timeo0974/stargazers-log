@@ -18,7 +18,7 @@ h1,h2,#cn,#pc,#combo b,.brick,#ban b,.cost{font-family:"Bagel Fat One",Figtree,s
 .brick{position:relative;overflow:hidden;background:var(--red);color:#fff;font-size:1.5rem;line-height:1;padding:.72em 1.25em .68em;border-radius:4px;box-shadow:inset 0 3px 0 #ff9aa6,inset 3px 0 0 #ff6b7c80,0 7px 0 var(--red2);min-height:max(3rem,48px)}
 .brick:active,.tile:active,.tool:active,.chip:active{transform:translateY(4px)}
 .brick:active{box-shadow:inset 0 3px 0 #ff9aa6,inset 3px 0 0 #ff6b7c80,0 3px 0 var(--red2)}
-.stud{width:1.2em;height:1.2em;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 2.500C10 3 4 8.500 4 15.500c0 3.800 2.700 6 6 6C17 21.500 21 13 19 2.500Z' fill='%23f7b500'/%3E%3Cpath d='M19 2.500C10 3 4 8.500 4 15.500c0 1.700.5 3 1.400 4C7 12 11 7 19 2.500Z' fill='%23ffe06a'/%3E%3Cpath d='M17 6.500C11.500 10 8.500 14 7.800 19' fill='none' stroke='%23b06f00' stroke-width='1.700' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;flex:none}
+.stud{width:1.2em;height:1.2em;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='1.500 1 19.500 21.500'%3E%3Cpath d='M19 2.500C10 3 4 8.500 4 15.500c0 3.800 2.700 6 6 6C17 21.500 21 13 19 2.500Z' fill='%23f7b500' stroke='%237a4300' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M19 2.500C10 3 4 8.500 4 15.500c0 1.700.5 3 1.400 4C7 12 11 7 19 2.500Z' fill='%23ffe06a'/%3E%3Cpath d='M17 6.500C11.500 10 8.500 14 7.800 19' fill='none' stroke='%23b06f00' stroke-width='1.700' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;flex:none}
 
 #top{position:absolute;left:calc(.7rem + var(--l));right:calc(.7rem + var(--r));top:calc(.7rem + var(--t));display:flex;gap:.8rem;align-items:flex-start;justify-content:space-between}
 #coins{flex:none;min-height:max(2.75rem,44px);gap:.4rem;padding:.35rem .7rem .3rem .5rem;font-size:1.45rem;line-height:1;transform-origin:0 50%;will-change:transform}
@@ -36,7 +36,7 @@ h1,h2,#cn,#pc,#combo b,.brick,#ban b,.cost{font-family:"Bagel Fat One",Figtree,s
 #nv{font:400 1.35rem/1 "Bagel Fat One",sans-serif}
 #niv>div{grid-column:1/3;align-self:end;height:6px;background:#d9d5e6;border-radius:3px;overflow:hidden}
 #xp{background:var(--blue)}
-#pts{display:none;position:absolute;right:-.55rem;top:-.55rem;min-width:1.5rem;height:1.5rem;padding:0 .3rem;border-radius:.75rem;background:var(--red);color:#fff;font:400 1rem/1.5rem "Bagel Fat One",sans-serif;text-align:center}
+#pts{display:none;position:absolute;right:-.95rem;top:-.7rem;min-width:1.5rem;height:1.5rem;padding:0 .3rem;border-radius:.75rem;background:var(--red);color:#fff;font:400 1rem/1.5rem "Bagel Fat One",sans-serif;text-align:center}
 #niv.pt #pts{display:block}
 #niv.up{animation:slam .35s cubic-bezier(.2,1.6,.4,1)}
 #bmenu{position:relative}

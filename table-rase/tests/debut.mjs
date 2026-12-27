@@ -1,0 +1,9 @@
+// Un débutant qui ne bouge pas et garde le gros bouton appuyé : la paille part sans arrêt, l'histoire parle avant que la lanterne tombe, puis le jeu dit d'avancer. node tests/debut.mjs
+import { open, IPHONE } from './lib.mjs'; let bad = 0; const ok = (n, c, x = '') => { if (!c) bad++; console.log((c ? 'ok    ' : 'ÉCHEC ') + n + ' ' + x); };
+const a = await open('test', { w: 852, h: 343, ua: IPHONE }); await a.ev(() => { TR.start(); TR.step(700); for (let i = 0; i < 9 && TR.H.planche(); i++) TR.H.avancePlanche(); TR.step(60); });
+const [x, y] = await a.ev(() => { const r = document.getElementById('use').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }), cdp = await a.p.context().newCDPSession(a.p);
+await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] }); const L = [];
+for (let i = 0; i < 24; i++) L.push(await a.ev(() => { document.getElementById('ban').replaceChildren(); document.body.classList.remove('bann'); TR.step(60); const d = document.getElementById('dit'); return { n: TR.save.n, v: TR.G.vide, k: TR.save.hist.k, f: TR.save.hist.f.length, dit: d.hidden ? '' : d.textContent, aide: document.getElementById('hint').textContent }; }));
+const p = L.findIndex(q => q.v > .9), T = p < 0 ? L : L.slice(0, p); ok('une botte au moins chaque seconde tant qu’il en reste à portée', T.length > 4 && T.every((q, i) => q.n > (i ? T[i - 1].n : 0)), T.map(q => q.n).join(' '));
+ok('la lanterne tient encore quand on entend battre le cœur', L.some(q => q.dit.startsWith('Tu entends') && !q.f)); ok('puis le jeu dit d’avancer', p < 0 || L.slice(p).some(q => q.aide.includes('avance')), p < 0 ? 'encore de la paille après 24 s' : `après ${p + 1} s, ${L[p].n} bottes`);
+console.log(bad ? bad + ' ÉCHEC(S)' : 'tout passe'); if (bad) process.exitCode = 1; await a.end();
