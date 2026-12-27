@@ -1,0 +1,6 @@
+export default [
+  `tool('marteau'); note('noyaux ' + L().cores.map(c => [c.x, c.y, c.z].map(v => v.toFixed(1))).join(' ; ')); const k = L().cores.map((c, i) => i); tool('dynamite'); await walk(14, 3); note('coffre'); for (let i = 0; i < 4 && !L().cores.some(c => c.got); i++) { const t = L().cores.find(c => c.x > 6 && c.y < 6); for (let j = 0; j < 3; j++) { await aimAt(t.x - .8 + j * .8, 1.2 + (j % 2), t.z + 1.4, 3); await press(1); await run(14); } B.I.altP = true; await run(110); await core(L().cores.indexOf(t), { tries: 1 }); }`,
+  `await walk(13, -8); for (let i = 0; i < 5 && L().cores.some(c => c.y > 15 && !c.got); i++) { for (let j = 0; j < 4; j++) { await aimAt(16 + j, 1.2 + (j % 2) * 3, -12, 3); await press(1); await run(14); } B.I.altP = true; await run(170); } const t = L().cores.find(c => !c.got && c.x > 5); note('tour C : ' + (t ? 'y=' + t.y.toFixed(1) : 'déjà')); await run(120); if (t) await core(L().cores.indexOf(t));`,
+  `const c = L().cores.find(c => !c.got); note('engrenages ' + [c.x, c.y, c.z].map(v => v.toFixed(1))); await core(L().cores.indexOf(c), { tries: 3 }); note('étape ' + step());`,
+  `await walk(0, 6.5, { jump: true, max: 500 }); await walk(0, 1.2, { max: 200, until: () => B.G.mode !== 'jeu' }); note('dans la maison, mode=' + B.G.mode + ' z=' + P.z.toFixed(1));`,
+];

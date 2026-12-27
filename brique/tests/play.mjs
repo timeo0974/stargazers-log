@@ -1,0 +1,7 @@
+// node tests/play.mjs <chapitre> : le robot joue un chapitre en entier.
+import { open } from './lib.mjs'; import fs from 'node:fs';
+const n = +process.argv[2], ORDER = ['marteau', 'pelle', 'canon', 'grappin', 'bombe', 'laser', 'boule', 'gravite', 'dynamite'], KNOWN = { 1: 1, 2: 2, 3: 4, 4: 6, 5: 7, 6: 8 }[n];
+const g = await open('?ch=' + n, { save: { tools: ORDER.slice(0, KNOWN), ch: {}, seen: { b: 1 } } }); await g.p.waitForFunction(() => ['jeu', 'pause'].includes(BRIQUE.G.mode), null, { timeout: 15000 }); await g.p.waitForTimeout(400); await g.p.evaluate(() => { BRIQUE.G.manual = true; if (BRIQUE.G.mode === 'pause') document.querySelector('#ui button.y')?.click(); });
+await g.p.evaluate(fs.readFileSync(new URL('./bot.js', import.meta.url), 'utf8')); const { default: S } = await import('./script' + n + '.mjs'); let k = 0; const shot = async t => { await g.p.evaluate(() => BRIQUE.render()); await g.shot(`p${n}_${++k}`); };
+const t0 = Date.now(); for (const f of S) { try { await g.p.evaluate(`(async()=>{const B=BRIQUE,P=B.pico,{run,aimAt,walk,press,tp,put,core,step,L,obj,note,tool}=BOT;${f}})()`); } catch (e) { g.log.push('SCRIPT ' + e.message.slice(0, 400)); } await shot(); if (Date.now() - t0 > 60000) { g.log.push('temps dépassé'); break; } }
+console.log(n, JSON.stringify(await g.p.evaluate(() => BOT.end()), null, 1).replace(/\n\s{2,}/g, ' ')); console.log(g.log.slice(0, 8).join('\n'), `(${((Date.now() - t0) / 1000).toFixed(0)} s, ${k} captures)`); await g.done();

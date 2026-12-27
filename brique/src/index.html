@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>BRIQUE</title>
+<meta name="claude:search" content="BRIQUE, jeu 3D de construction et de destruction pour téléphone, en paysage. Pico, un petit robot-ouvrier, casse et reconstruit une ville-maquette faite de blocs physiques : six quartiers, neuf outils, un mode libre. Bac à sable de démolition, physique réelle, casse-briques en 3D.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1b2c37">
+<style>/*FONTS*/</style>
+<style>/*CSS*/</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="cv"></canvas>
+  <div id="pad" aria-label="Zone de jeu"></div>
+  <div id="vig"></div>
+  <div id="joy"><i id="nub"></i></div>
+  <div id="hud" hidden>
+    <div id="tl"><button id="bPause" class="sq" aria-label="Pause"></button><div id="obj"><b id="objT"></b><span id="objS"></span></div></div>
+    <div id="tr"><div class="cnt" id="cEcl"><i></i><b>0</b></div><div class="cnt" id="cStk"><i></i><b>0</b></div></div>
+    <div id="free" hidden></div>
+    <div id="cross"><svg viewBox="0 0 60 60"><circle id="chg" cx="30" cy="30" r="24"/></svg><i></i></div>
+    <div id="combo"><b>0</b><span></span><i><u></u></i></div>
+    <div id="mk"><i></i><b></b></div>
+    <button id="bAct" class="kb" aria-label="Action"></button>
+    <button id="bJump" class="kb" aria-label="Sauter"></button>
+    <button id="bTool" class="kb" aria-label="Changer d’outil"></button>
+    <button id="bMode" class="kb" aria-label="Construire ou détruire"></button>
+    <button id="bAlt" class="kb" aria-label="Action secondaire"></button>
+    <button id="bUndo" class="kb" aria-label="Annuler le dernier bloc"></button>
+    <div id="hint"></div>
+  </div>
+  <div id="ban"></div>
+  <div id="cap"></div>
+  <div id="wheel" hidden></div>
+  <div id="pal" hidden></div>
+  <div id="cine" hidden><p id="cT"></p><button id="cSkip">Passer</button></div>
+  <div id="ui"></div>
+  <div id="fade"></div>
+  <div id="load"><div id="lw"><div id="lb"></div></div><p id="lt">On déballe les blocs…</p></div>
+</div>
+<script type="text/plain" id="wasm">/*WASM*/</script>
+<script type="application/json" id="sfx">/*SFX*/</script>
+<script>/*JS*/</script>
+</body>
+</html>

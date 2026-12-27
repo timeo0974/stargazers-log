@@ -1,0 +1,8 @@
+export default [
+  `tool('boule'); await walk(-4, 16); for (let i = 0; i < 9 && !B.structs.get('tA').done; i++) { await aimAt(-10.5, 3.2 + (i % 2) * 2, 9, 4); await press(70); await run(80); } note('tour A ' + B.structs.get('tA').done + ' tours=' + (L().data.towers || 0));`,
+  `await walk(4.5, 10); for (let i = 0; i < 9 && step() < 1; i++) { await aimAt(10.5, 3.2 + (i % 2) * 2, 9, 4); await press(70); await run(80); } note('tours=' + (L().data.towers || 0));`,
+  `await walk(0, 1); for (let i = 0; i < 14 && L().cores[0].y > 10; i++) { await aimAt((i % 3) - 1, 3.4 + (i % 2) * 2.5, -10, 4); await press(70); await run(80); } note('tour C : noyau y=' + L().cores[0].y.toFixed(1)); await run(200); await core(0);`,
+  `await walk(-18, 4, { jump: true }); await walk(-19.4, 1.5, { near: .5 }); note('stock ' + B.G.stock); for (let i = 0; i < 4; i++) await put('cube', 'bois', -21.4, i, -1.4); for (let i = 0; i < 2; i++) await put('cube', 'bois', -21.4, i, -.3);`,
+  `B.B.on = false; await walk(-20.9, 1.4, { near: .3 }); await walk(-20.9, -.3, { near: .3, jump: true, max: 160 }); note('marche 1 y=' + P.y.toFixed(1)); await walk(-20.95, -1.4, { near: .3, jump: true, max: 160 }); note('marche 2 y=' + P.y.toFixed(1)); await walk(-23, -.2, { near: .5, jump: true, max: 160 }); note('jardin y=' + P.y.toFixed(1)); if (P.y < 6.4) await tp(-23, 7.2, 0); await core(2);`,
+  `await walk(-17, -8, { jump: true }); tool('boule'); for (let i = 0; i < 14 && L().cores[1].y > 5; i++) { await aimAt(-13, 3 + (i % 2) * 2.5, -15.5, 4); await press(70); await run(80); } note('tour F : noyau y=' + L().cores[1].y.toFixed(1)); await run(160); await core(1);`,
+];
