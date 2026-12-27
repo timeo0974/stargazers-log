@@ -1,0 +1,22 @@
+// Commandes : clavier et souris, ou pouces sur écran tactile. Les touches suivent leur position (ZQSD = WASD).
+export class Entrees {
+  constructor(toile, zones) {
+    this.k = new Set(); this.appuis = new Set(); this.dx = this.dy = 0; this.molette = 0; this.stick = { x: 0, y: 0 }; this.tactile = false; this.actif = false; this.toile = toile; const OP = { KeyW: 'KeyS', KeyS: 'KeyW', KeyA: 'KeyD', KeyD: 'KeyA', ArrowUp: 'ArrowDown', ArrowDown: 'ArrowUp', ArrowLeft: 'ArrowRight', ArrowRight: 'ArrowLeft' };
+    addEventListener('keydown', e => { if (e.metaKey || e.altKey || e.ctrlKey) { this.k.clear(); return; } this.mode(false); if (e.repeat) { if (this.actif && ['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); return; } if (OP[e.code]) this.k.delete(OP[e.code]); this.k.add(e.code); const enJeu = this.actif; this.touche?.(e); if (enJeu && this.actif) { this.appuis.add(e.code); if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); } });
+    addEventListener('keyup', e => { this.k.delete(e.code); if (['MetaLeft', 'MetaRight', 'AltLeft', 'ControlLeft'].includes(e.code)) this.k.clear(); }); addEventListener('blur', () => this.k.clear());
+    document.addEventListener('pointerlockchange', () => { const v = document.pointerLockElement === toile; if (this.verrou && !v) this.perdu?.(); this.verrou = v; });
+    addEventListener('mousemove', e => { if (this.verrou) { if (Math.abs(e.movementX) < 300) { this.dx += e.movementX; this.dy += e.movementY; } } else if (this.glisse) { this.dx += e.movementX * 1.6; this.dy += e.movementY * 1.6; } });
+    toile.addEventListener('mousedown', () => { if (this.tactile) return; this.glisse = true; if (this.actif && !this.verrou) this.capturer(); }); addEventListener('mouseup', () => { this.glisse = false; }); toile.addEventListener('wheel', e => { this.molette += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false }); toile.addEventListener('contextmenu', e => e.preventDefault());
+    // Tactile : moitié gauche = marcher, moitié droite = regarder
+    this.doigts = new Map(); const { manche, bouton } = zones; toile.addEventListener('touchstart', e => { e.preventDefault(); this.mode(true); for (const t of e.changedTouches) { const g = t.clientX < innerWidth * .45 && ![...this.doigts.values()].some(d => d.g); this.doigts.set(t.identifier, { g, x: t.clientX, y: t.clientY, x0: t.clientX, y0: t.clientY }); if (g) { manche.style.left = t.clientX + 'px'; manche.style.top = t.clientY + 'px'; manche.classList.add('tenu'); } } }, { passive: false });
+    toile.addEventListener('touchmove', e => { e.preventDefault(); for (const t of e.changedTouches) { const d = this.doigts.get(t.identifier); if (!d) continue; if (d.g) { let x = (t.clientX - d.x0) / 52, y = (t.clientY - d.y0) / 52; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } this.stick.x = x; this.stick.y = y; bouton.style.transform = `translate(${x * 40}px,${y * 40}px)`; } else { this.dx += (t.clientX - d.x) * 2.1; this.dy += (t.clientY - d.y) * 2.1; } d.x = t.clientX; d.y = t.clientY; } }, { passive: false });
+    const fin = e => { for (const t of e.changedTouches) { const d = this.doigts.get(t.identifier); this.doigts.delete(t.identifier); if (d?.g) { this.stick.x = this.stick.y = 0; bouton.style.transform = ''; manche.classList.remove('tenu'); } } }; toile.addEventListener('touchend', fin); toile.addEventListener('touchcancel', fin);
+  }
+  mode(t) { if (this.tactile === t) return; this.tactile = t; document.body.classList.toggle('tactile', t); }
+  capturer() { try { const p = this.toile.requestPointerLock?.(); p?.catch?.(() => { /* page qui interdit la capture : on garde le glisser */ }); } catch { /* idem */ } }
+  liberer() { this.verrou = false; if (document.pointerLockElement) document.exitPointerLock(); }
+  vider() { this.k.clear(); this.appuis.clear(); this.dx = this.dy = this.molette = 0; this.stick.x = this.stick.y = 0; }
+  presse(...c) { return c.some(x => this.appuis.has(x)); }
+  direction() { const k = this.k, h = (...c) => c.some(x => k.has(x)) ? 1 : 0; let x = h('KeyD', 'ArrowRight') - h('KeyA', 'ArrowLeft') + this.stick.x, y = h('KeyS', 'ArrowDown') - h('KeyW', 'ArrowUp') + this.stick.y; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } return { x, y, force: Math.min(1, l) }; }
+  get court() { return this.k.has('ShiftLeft') || this.k.has('ShiftRight') || this.tactile && Math.hypot(this.stick.x, this.stick.y) > .93; }
+}
