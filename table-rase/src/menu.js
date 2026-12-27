@@ -35,13 +35,13 @@ function carte({ n, d, a, b, c, cls = '', f }) {
 const niv = l => 'niveau ' + (l + 1), titre = t => el('h2', '', t), PAGES = {
   atelier() {
     const L = []; for (const t of TOOLS) { if (!own(t.id)) continue; const s = el('section', 'outil', `<header><img alt="" data-t="${t.id}" src="${img[t.id]}"><h3>${t.name}</h3></header>`), q = el('div', 'arts'); t.up.forEach((u, k) => q.append(carte({ n: u.n, d: u.d, a: niv(lv(t.id, k)), b: String(lv(t.id, k) + 2), c: upCost(t, k), f() { save.tools[t.id][k]++; } }))); q.append(carte({ n: t.evo.n, d: t.evo.d, c: evoCost(t), cls: 'evo', f() { save.evo[t.id] = 1; } })); s.append(q); L.push(s); }
-    L.reverse(); const nx = TOOLS.find(t => !own(t.id)); if (nx) L.unshift(el('p', 'note', `Prochain outil : ${nx.name.toLowerCase()}, ${num(nx.cost)} éclats. Il s’achète dans la barre du bas.`));
+    L.reverse(); const nx = TOOLS.find(t => !own(t.id)); if (nx) L.unshift(el('p', 'note', `Prochain outil : ${nx.name.toLowerCase()}, ${num(nx.cost)} grains. Il s’achète dans la barre du bas.`));
     const E = el('div', 'arts'), R = el('div', 'arts'); if (own('pelle')) for (const e of EQ) E.append(carte({ n: e.n, d: e.d, a: e.e(eq(e.id)), b: e.e(eq(e.id) + 1), c: eqCost(e), f() { save.eq[e.id] = eq(e.id) + 1; } }));
     if (own('marteau')) ROB.forEach((r, i) => { if (robOk(i)) R.append(carte({ n: r.n, d: r.d, a: r.e(save.rob[i]), b: r.e(save.rob[i] + 1), c: robCost(i), f() { save.rob[i]++; } })); });
     return [titre('Équipement'), own('pelle') ? E : el('p', 'note', 'S’ouvre avec la pelle.'), titre('Robots'), own('marteau') ? R : el('p', 'note', 'S’ouvre avec le marteau.'), titre('Outils'), ...L];
   },
   arbre() {
-    const N = niveau(), a = seuil(N), b = seuil(N + 1), p = points(), h = el('div', 'nivo', `<b>Niveau ${N}</b><span>${p ? `${p} point${p > 1 ? 's' : ''} à placer` : `encore ${b - save.n < 1e5 ? num(b - save.n) : court(b - save.n)} blocs`}</span><div><i style="transform:scaleX(${((save.n - a) / (b - a)).toFixed(3)})"></i></div>`), T = el('div', 'foret');
+    const N = niveau(), a = seuil(N), b = seuil(N + 1), p = points(), h = el('div', 'nivo', `<b>Niveau ${N}</b><span>${p ? `${p} point${p > 1 ? 's' : ''} à placer` : `encore ${b - save.n < 1e5 ? num(b - save.n) : court(b - save.n)} bottes`}</span><div><i style="transform:scaleX(${((save.n - a) / (b - a)).toFixed(3)})"></i></div>`), T = el('div', 'foret');
     const g = view.bas ? 26 : 22, XY = [[50, 86], [g, 61.5], [100 - g, 61.5], [g, 37], [100 - g, 37], [50, 12.5]], LI = [[0, 1], [0, 2], [1, 3], [2, 4], [3, 5], [4, 5]];
     for (const B of SK) {
       const f = el('section', 'branche'); f.style.setProperty('--c', B.c); f.style.setProperty('--d', B.d); f.append(el('div', 'fil', `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${LI.map(([i, j]) => { const [x, y] = XY[i], [X, Y] = XY[j], on = sk(B.L[i].id) > 0, m = j === 5 ? 24.5 : 74; return `<path class="${on ? 'on' : ''}" d="M${x} ${y}V${x === X ? Y : m}${x === X ? '' : `H${X}V${Y}`}"/>`; }).join('')}</svg>`));
@@ -51,7 +51,7 @@ const niv = l => 'niveau ' + (l + 1), titre = t => el('h2', '', t), PAGES = {
     const D = el('div', 'fiche'), s = choisi && NODES.get(choisi); if (s) {
       const r = sk(s.id), k = s.k || 1, fini = r >= s.r, manque = (s.p || []).filter(q => !sk(q)).map(q => NODES.get(q).n), bt = el('button', 'brick', fini ? 'Apprise' : r ? 'Améliorer' : 'Apprendre'); bt.disabled = !peut(s); bt.onclick = () => { if (!apprend(s.id)) return; SND.tool(); vib('niveau'); store(); dessine(); };
       D.innerHTML = `<div><b>${s.n}</b><p>${s.d}.</p><small>${s.e ? (r ? s.e(r) : '') + (!fini ? (r ? ' puis ' : '') + s.e(r + 1) : '') : ''}</small><small class="pr">${fini ? '' : manque.length ? `Il faut d’abord : ${manque.join(' et ')}` : `${k} point${k > 1 ? 's' : ''}`}</small></div>`; D.append(toc(bt));
-    } else D.innerHTML = `<div><p>Touche une compétence pour voir ce qu’elle fait. Chaque niveau donne un point et +${NIV} % d’éclats${N > 1 ? `, soit +${(N - 1) * NIV} % maintenant` : ''}.</p></div>`;
+    } else D.innerHTML = `<div><p>Touche une compétence pour voir ce qu’elle fait. Chaque niveau donne un point et +${NIV} % de grains${N > 1 ? `, soit +${(N - 1) * NIV} % maintenant` : ''}.</p></div>`;
     return [h, T, D];
   },
   album() {
@@ -59,7 +59,7 @@ const niv = l => 'niveau ' + (l + 1), titre = t => el('h2', '', t), PAGES = {
     return [el('h2', '', 'L’histoire'), R, Y, el('h2', '', 'Dessins cachés'), ...PAGES.dessins()];
   },
   dessins() {
-    const v = vus(), ans = save.t > 60 && save.n ? (TOTAL - save.n) / (save.n / save.t) / 31557600 : 0, L = [el('p', 'note', `${v} dessin${v > 1 ? 's' : ''} sur ${DESSINS.length}, ${v ? `+${v * ALB} % d’éclats` : `chacun rapportera +${ALB} % d’éclats`}. Vide une parcelle pour voir ce qu’elle cache.`), el('dl', 'faits', [['Blocs cassés', num(save.n)], ['Parcelles vidées', num(save.parc)], ['Meilleure série', num(Math.max(save.best, G.comboMax))], ['Blocs restants', num(TOTAL - save.n)]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join(''))];
+    const v = vus(), ans = save.t > 60 && save.n ? (TOTAL - save.n) / (save.n / save.t) / 31557600 : 0, L = [el('p', 'note', `${v} dessin${v > 1 ? 's' : ''} sur ${DESSINS.length}, ${v ? `+${v * ALB} % de grains` : `chacun rapportera +${ALB} % de grains`}. Vide une parcelle pour voir ce qu’elle cache.`), el('dl', 'faits', [['Bottes défaites', num(save.n)], ['Parcelles vidées', num(save.parc)], ['Meilleure série', num(Math.max(save.best, G.comboMax))], ['Bottes restantes', num(TOTAL - save.n)]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join(''))];
     if (ans > 1) L.push(el('p', 'note', `À ce rythme, le monde sera vide dans ${num(ans)} ans.`)); const C = el('div', 'cards'); DESSINS.forEach((d, i) => { const n = save.album[i] || 0, b = el('div', 'card' + (n ? '' : ' lock')), cv = document.createElement('canvas'); cv.width = 288; cv.height = 192; const x = cv.getContext('2d'); if (n) x.drawImage(paint({ ...d, W: 48, D: 32 }, 288), 0, 0); else { x.fillStyle = '#3a3356'; x.fillRect(0, 0, 288, 192); x.fillStyle = '#ffffff12'; for (const [X, w] of [[-40, 46], [30, 14], [150, 60], [236, 12]]) { x.beginPath(); x.moveTo(X, 192); x.lineTo(X + 110, 0); x.lineTo(X + 110 + w, 0); x.lineTo(X + w, 192); x.fill(); } } b.append(cv, el('b', '', n ? DRAW[d.dessin].name + (d.motif !== undefined ? ' ' + (d.motif + 1) : '') : 'Pas encore trouvé'), el('span', '', n ? `trouvé ${n} fois` : '')); C.append(b); }); L.push(C); return L;
   },
   reglages() {

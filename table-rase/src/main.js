@@ -26,7 +26,7 @@ const parcelle = () => { const p = save.pos; return p ? [wrap(Math.floor(p[0] / 
 export function go() {
   const p = save.pos, [px, pz] = parcelle(); H.migre(); MO.open(px, pz); reset(); M.ciel = regionOf(px, pz).B; X.buildScene(); if (p) P1.place(dans(p[0], PW), dans(p[1], PD), p[2]); else P1.place(0, 9, 0); U.uBuild.value = 99;
   Object.assign(cam, { of: 62, x: me.x, tx: me.x, z: me.z, tz: me.z, y: p ? 26 : 62, d: p ? 60 : 120, td: p ? 40 : 96, yaw: me.yaw, tyaw: me.yaw, pitch: .16, tp: .1, k: 1.2, fp: 0, tfp: 0 }); G.mode = 'intro'; introT = p ? 1.8 : 4.4; stick(0, 0); G.S = MO.slotAt(me.x, me.z); H.ouvre(); UI.enter(); UI.mode('intro'); UI.refresh(); SND.whoosh(.3, .7);
-  if (!p) UI.banner('Table rase', `${num(TOTAL)} blocs de verre. Réveille-les tous.`, 3); else if (save.n) UI.banner(M.ciel.nom, `Niveau ${PR.niveau()}`, 1.6);
+  if (!p) UI.banner('Table rase', `${num(TOTAL)} bottes de paille. Réveille-les toutes.`, 3); else if (save.n) UI.banner(M.ciel.nom, `Niveau ${PR.niveau()}`, 1.6);
 }
 let introT = 0, winT = 0, lost = 0, chkT = 0, saveT = 5, nuT = 20, started = false;
 function begin() { G.mode = 'play'; cam.fp = cam.tfp = 1; UI.mode('play'); UI.hint(); if (KEY.size) walk(); if (useId !== null && !T.P.down && T.ready(save.cur)) T.press(view.w / 2, view.h / 2); } // un pouce ou une touche restés enfoncés reprennent
@@ -43,16 +43,16 @@ const saveNow = () => { if (G.mode === 'title' || G.mode === 'boot') return; if 
 /** Copie sur le compte : toutes les 20 s, et chaque fois que le joueur s'arrête (menu, app quittée). */
 const garde = () => { saveNow(); nuT = 20; NU.pousse(); };
 /** Une partie plus avancée arrive du compte. */
-function retrouve() { MO.forget(); H.migre(); $('play').textContent = 'Continuer'; if (G.mode === 'title') { if (!started) MO.ahead(...parcelle()); } else { if (UI.sheetOpen()) UI.closeSheet(); go(); } if (save.n) UI.banner('Partie retrouvée', `${num(save.n)} blocs déjà cassés`, 2.4); }
+function retrouve() { MO.forget(); H.migre(); $('play').textContent = 'Continuer'; if (G.mode === 'title') { if (!started) MO.ahead(...parcelle()); } else { if (UI.sheetOpen()) UI.closeSheet(); go(); } if (save.n) UI.banner('Partie retrouvée', `${num(save.n)} bottes déjà défaites`, 2.4); }
 
 /* ---------- une parcelle est vide ---------- */
 const confetti = (x, z, n = 34) => { const S = G.fin; for (let k = 0; k < 4; k++) for (let q = 0; q < n; q++) later(k * .13 + q * .012, (x, z) => { const sx = k & 1 ? 1 : -1, sz = k > 1 ? 1 : -1; launch(S.s * g.CAP + (rand(S.n) | 0), x + sx * PW * .46, 1, z + sz * PD * .44, -sx * rand(2, 16), rand(24, 42), -sz * rand(2, 10), 12, rand(1.1, 1.9)); }, x, z); };
 function compte(S) { S.fini = true; const d = dessinOf(S.px, S.pz), neuf = !save.album[d]; save.album[d] = (save.album[d] || 0) + 1; save.parc++; return { d, neuf, v: T.gain((neuf ? 4000 : 900) * PR.FX.propre()) }; }
 /** Vidée au moment où elle sort de la fenêtre : la récompense sans la fête. */
-on('leave', S => { if (!S.p || S.left || S.fini) return; const { v, neuf } = compte(S); UI.banner(neuf ? 'Nouveau dessin' : 'Parcelle propre', `+${num(v)} éclats${neuf ? ', à voir dans l’album' : ''}`, 2.2); SND.win(); vib('propre'); });
+on('leave', S => { if (!S.p || S.left || S.fini) return; const { v, neuf } = compte(S); UI.banner(neuf ? 'Nouveau dessin' : 'Parcelle propre', `+${num(v)} grains${neuf ? ', à voir dans l’album' : ''}`, 2.2); SND.win(); vib('propre'); });
 function propre(S) {
   const r = compte(S), { v, neuf } = r, [x, z] = MO.midOf(S); G.fin = S; G.res = r; saveNow(); vib('propre'); floorU.uWin.value.set(x, z, 0, .001);
-  if (!neuf) { UI.banner('Parcelle propre', `+${num(v)} éclats`, 2.2); SND.win(); X.shake(.3); confetti(x, z, 16); return; }
+  if (!neuf) { UI.banner('Parcelle propre', `+${num(v)} grains`, 2.2); SND.win(); X.shake(.3); confetti(x, z, 16); return; }
   G.mode = 'win'; unlock(); T.stopTool(); T.endActs(); stick(0, 0); X.beam(0, 0, 0, false); U.uHi.value = 0; G.slow = .22; winT = .001; UI.mode('win'); UI.showFind(false);
 }
 /** Nouveau dessin : la caméra quitte les yeux du joueur et s'envole pour le montrer en entier. */

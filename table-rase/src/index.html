@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Table rase</title>
 <link rel="artifact-thumbnail" href="thumb.png">
-<meta name="claude:search" content="Table rase : jeu 3D à la première personne, satisfaisant, pour téléphone et PC. Le monde entier a été changé en verre, plus de mille milliards de blocs, sans bord. Casse-les à la main, puis avec une pelle, un marteau, un aspirateur, une bille géante, de la dynamite, une tornade et un trou noir. Arbre de compétences, évolutions, équipement, robots, album de dessins cachés, vibrations, et une histoire en huit chapitres avec Braise, le Souffleur et Nine.">
+<meta name="claude:search" content="Table rase : jeu 3D à la première personne, satisfaisant, pour téléphone et PC. Le monde entier est fait de bottes de paille, plus de mille milliards, sans bord. Éventre-les à la main, puis avec une pelle, un marteau, un aspirateur, une bille géante, de la dynamite, une tornade et un trou noir. Arbre de compétences, évolutions, équipement, robots, album de dessins cachés, vibrations, et une histoire en huit chapitres avec Braise, le Souffleur et Nine.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="mobile-web-app-capable" content="yes">
@@ -44,12 +44,12 @@ Bruitages : CC0.
 <div id="app"><canvas id="cv" aria-label="Terrain de jeu en trois dimensions"></canvas></div>
 <i id="sonde" aria-hidden="true"></i><div id="floats" aria-hidden="true"></div>
 <div id="hud" hidden>
-  <div id="top"><div id="coins" class="tile"><i class="stud"></i><b id="cn">0</b></div><div id="prog"><b id="reste" aria-label="Blocs restants"></b><span id="wn"></span><span id="pc"></span><div id="bar"><i></i></div></div><button id="bmenu" class="tile" aria-label="Atelier, arbre, album et réglages"><i></i><i></i><i></i></button></div>
+  <div id="top"><div id="coins" class="tile"><i class="stud"></i><b id="cn">0</b></div><div id="prog"><b id="reste" aria-label="Bottes restantes"></b><span id="wn"></span><span id="pc"></span><div id="bar"><i></i></div></div><button id="bmenu" class="tile" aria-label="Atelier, arbre, album et réglages"><i></i><i></i><i></i></button></div>
   <button id="niv" class="tile"><span>Niv.</span><b id="nv">1</b><div><i id="xp"></i></div><em id="pts"></em></button>
   <div id="aim" aria-hidden="true"><div id="arrow"><i></i></div><div id="cross"></div></div>
   <canvas id="mini" aria-label="Plan du monde : touche un endroit pour y bondir"></canvas>
   <div id="combo" aria-hidden="true"><b></b><span></span></div>
-  <button id="find" class="brick" hidden>Aller aux derniers blocs</button>
+  <button id="find" class="brick" hidden>Aller aux dernières bottes</button>
   <p id="but"><b></b><span></span><em></em></p>
   <p id="hint"></p>
   <button id="dit" hidden aria-live="polite"><img alt=""><p></p></button>
@@ -57,7 +57,7 @@ Bruitages : CC0.
   <div id="low"><div id="chips"></div><div id="dock" role="toolbar" aria-label="Outils"></div></div>
 </div>
 <div id="ban" aria-live="polite"></div>
-<div id="title" hidden><p>Casse le mur avec ton doigt</p><button id="play" class="brick">Jouer</button></div>
+<div id="title" hidden><p>Arrache la paille avec ton doigt</p><button id="play" class="brick">Jouer</button></div>
 <div id="win" hidden><h1 id="wd"></h1><p>Nouveau dessin dans l’album</p><dl id="ws"></dl><button id="next" class="brick">Continuer</button></div>
 <div id="recit" hidden role="dialog" aria-modal="true" aria-label="Histoire"><div id="planche"></div><div id="rbas"><p id="rtxt"></p><div><button id="rpasse">Passer</button><button id="rsuite" class="brick">Continuer</button></div></div></div>
 <div id="sheet" hidden role="dialog" aria-modal="true" aria-label="Menu"><div class="in"><header><div id="scoins"><i class="stud"></i><b id="scn"></b></div><nav id="tabs" role="tablist"><button role="tab" data-t="atelier">Atelier</button><button role="tab" data-t="arbre">Arbre</button><button role="tab" data-t="album">Album</button><button role="tab" data-t="reglages">Réglages</button></nav><button id="close" class="tile" aria-label="Fermer">×</button></header><div id="page"></div></div></div>

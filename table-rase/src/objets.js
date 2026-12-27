@@ -55,7 +55,7 @@ export const OBJ = {
     V.cyl(x, y + 7, z, 2.6, 8, (d, b) => d > .5 ? (b === 7 ? 'lave' : 'roche') : null); for (let i = 0; i < 10; i++) { const a = i * .6283 + .314; V.box(Math.round(x + Math.cos(a) * 9.6) - 1, y, Math.round(z + Math.sin(a) * 9.6) - 1, 2, 1, 2, 'brun'); V.box(Math.round(x + Math.cos(a) * 9.6) - 1, y + 1, Math.round(z + Math.sin(a) * 9.6) - 1, 2, 1, 2, 'tnt'); }
   },
   etoile(V, x, z, y, h = 7) { V.box(x - 1, y, z - 1, 2, h + 3, 2, 'violet'); const Y = y + h + 3; for (let b = -4; b < 6; b++) for (let a = -6; a < 6; a++) { const p = a + .5, q = b * 1.2, t = Math.atan2(p, q), k = Math.abs(((t / 1.2566 + 5.5) % 1) - .5) * 2, r = 2.5 + 3.6 * k ** 1.4; if (Math.hypot(p, q) < r) V.box(x + a, Y + b, z - 1, 1, 1, 2, 'jaune'); } V.box(x - 1, Y, z - 1, 2, 1, 2, 'coeur'); },
-  /** Le Souffleur, figé en soufflant son dernier verre. Il regarde vers +x. */
+  /** Le Souffleur, figé en soufflant sa dernière paille. Il regarde vers +x. */
   souffleur(V, x, z, y) {
     V.box(x - 8, y, z - 8, 16, 1, 16, 'sombre'); V.box(x - 7, y + 1, z - 7, 14, 4, 14, (a, b, e) => (a === 13 && b < 3 && e > 1 && e < 5) ? 'rouge' : (a === 13 && b < 3 && e > 8 && e < 12) ? 'bleu' : b === 3 ? 'pierre' : 'gris'); for (const e of [-5, 2]) { V.box(x + 3, y + 1, z + e, 3, 3, 3, null); V.box(x + 4, y + 1, z + e, 2, 1, 2, 'sombre'); V.box(x + 4, y + 2, z + e, 2, 1, 2, 'coeur'); }
     const t = y + 5; for (const e of [-5, 1]) { V.box(x - 3, t, z + e, 7, 2, 4, 'noir'); V.box(x - 2, t + 2, z + e, 4, 7, 4, 'nuit'); } V.box(x - 3, t + 8, z - 5, 6, 9, 10, 'ciel'); V.box(x + 3, t + 4, z - 4, 1, 12, 8, 'brun'); V.box(x + 3, t + 16, z - 3, 1, 1, 1, 'brun'); V.box(x + 3, t + 16, z + 2, 1, 1, 1, 'brun');

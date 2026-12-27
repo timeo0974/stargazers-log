@@ -9,11 +9,11 @@ export const wrap = (v, n) => ((v % n) + n) % n;
 export const TOTAL = 2168 * NPX * NPZ;
 
 /* ---------- couleurs, communes à tout le monde ---------- */
-export const C = { rouge: '#ea1237', orange: '#ff7414', jaune: '#ffdc2a', vert: '#05a05a', clair: '#6bd338', bleu: '#0f62ee', ciel: '#3cbcf7', nuit: '#2038ac', rose: '#ff5fac', violet: '#8c36e6', blanc: '#d2e4ee', gris: '#9cb6c8', sombre: '#4f6680', noir: '#1c2740', brun: '#a34a14', sable: '#ffd080', pierre: '#a5becc', glace: '#8fe2f8', lave: '#ff430a', eau: '#0f90f2', acier: '#5a7594', roche: '#41506c', coeur: '#ffc85a', tnt: '#ff2a1a' }; // coeur, tnt : seulement dans les monuments de l'histoire
+export const C = { rouge: '#cf3a2a', orange: '#ec8226', jaune: '#f6c840', vert: '#4d9140', clair: '#9cc646', bleu: '#3a70c4', ciel: '#74bbdc', nuit: '#34469a', rose: '#ea7fa6', violet: '#9358bd', blanc: '#f3e6c4', gris: '#bdb39a', sombre: '#74695a', noir: '#40372f', brun: '#a05c2a', sable: '#ecc87a', pierre: '#cabf9f', glace: '#b4dfe0', lave: '#ee5419', eau: '#3d97cf', acier: '#808890', roche: '#6a5f52', coeur: '#ffc85a', tnt: '#ff2a1a' }; // coeur, tnt : seulement dans les monuments de l'histoire
 export const PAL = Object.entries(C).map(([k, c]) => ({ k, c, dur: k === 'acier' || k === 'roche' ? 1 : 0, kind: k === 'coeur' ? K.COEUR : k === 'tnt' ? K.BOMBE : 0 })), ID = Object.fromEntries(PAL.map((p, i) => [p.k, i + 1]));
 
 /* ---------- atelier de sculpture ---------- */
-const S = 1.2; // une couche fait 1,2 éclat de haut
+const S = 1.2; // une couche fait 1,2 unité de haut
 /** Bloc de voxels W × D × H dont le coin est en ox, oz : on y sculpte en coordonnées de région, ce qui dépasse est coupé. */
 function sculpt(W, D, H, ox = 0, oz = 0) {
   const v = new Uint8Array(W * D * H), F = Math.floor, V = {

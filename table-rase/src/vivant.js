@@ -42,7 +42,7 @@ function updBraise(dt) {
 }
 on('shift', d => { B.x -= d.x; B.z -= d.z; });
 
-/* ---------- lueur des cœurs, visible à travers le verre ---------- */
+/* ---------- lueur des cœurs, visible à travers la paille ---------- */
 const HL = []; let bat = 0;
 /** L : cœurs encore enfermés [{ x, y, z, cache }], en repère de la fenêtre. Un cœur « caché » ne se voit pas : il s'entend. */
 export function lueurs(L, dt) {
@@ -62,5 +62,5 @@ let fT = 3; export function updVivant(dt) {
   AU.uC.value.set(eye.x, eye.y, eye.z); updAir(dt); volK = damp(volK, SND.vie.oiseaux && SND.lieu !== 'lune' && G.mode !== 'title' ? 1 : 0, 1.1, dt); vol.visible = volK > .03; vol.material.uniforms.uK.value = volK; updBraise(dt); updS(dt);
   if (SND.vie.fete && SND.lieu === 'bonbon' && G.mode === 'play' && (fT -= dt) < 0) { fT = rand(3, 6); feu(me.x + rand(-40, 40), me.z + rand(-40, 40)); }
 }
-/** Un feu d'artifice en éclats de verre. */
+/** Un feu d'artifice en brins de paille. */
 export function feu(x, z, y = rand(26, 40)) { const c = [[1, .08, .4], [1, .7, .05], [.1, .6, 1], [.4, 1, .3], [1, 1, 1]][Math.random() * 5 | 0]; glow(x, y, z, 26, new THREE.Color(...c), .7); chips(x, y, z, 34, c, 20, 20); }

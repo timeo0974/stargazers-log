@@ -1,4 +1,4 @@
-// La fenêtre chargée autour du joueur : des blocs de verre sur une grille. Un bloc est caché, visible, ou parti.
+// La fenêtre chargée autour du joueur : des bottes de paille sur une grille. Un bloc est caché, visible, ou parti.
 // Le monde est bien plus grand : la fenêtre glisse de parcelle en parcelle, et toutes les positions restent comptées depuis son centre.
 export const BH = 1.2; // hauteur d'un bloc, en éclats
 export const TYPES = [[1, 1], [1, 2], [2, 1], [2, 2], [2, 3], [3, 2], [2, 4], [4, 2], [1, 4], [4, 1]];

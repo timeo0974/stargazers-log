@@ -1,4 +1,4 @@
-// Les blocs en l'air : elles rebondissent sur le relief, puis filent dans la poche du joueur.
+// Les blocs en l'air : ils retombent mollement sur le relief, puis filent dans la poche du joueur.
 import { G, rand, lerp, on } from './state.js';
 import { g, BH, TYPES, under } from './grid.js';
 import { loose as R, colorAt, LCAP, eye, cam } from './gfx.js';
@@ -15,7 +15,7 @@ export function launch(i, x, y, z, vx, vy, vz, spin = 8, life = .7, mode = 0, re
 const fly = k => { L.mode[k] = 1; L.sx[k] = L.x[k]; L.sy[k] = L.y[k]; L.sz[k] = L.z[k]; L.t[k] = 0; L.life[k] = rand(.42, .66); L.vx[k] = rand(-1, 1); L.vy[k] = rand(.6, 1.3); };
 const kill = k => { cnt[L.ty[k]]--; const l = --L.n; if (k !== l) for (const q of KEYS) L[q][k] = L[q][l]; L.ref[l] = null; };
 export function releaseRef(r, f) { for (let k = 0; k < L.n; k++) if (L.ref[k] === r) { L.ref[k] = null; L.mode[k] = 0; L.t[k] = 0; L.life[k] = rand(.25, .8); f?.(k); } }
-/** La fenêtre glisse : les blocs en l'air restent où elles sont dans le monde. (En mode 3, sz est une hauteur.) */
+/** La fenêtre glisse : les blocs en l'air restent où ils sont dans le monde. (En mode 3, sz est une hauteur.) */
 on('shift', d => { for (let k = 0; k < L.n; k++) { L.x[k] -= d.x; L.z[k] -= d.z; if (L.mode[k] === 1) { L.sx[k] -= d.x; L.sz[k] -= d.z; } } target.x -= d.x; target.z -= d.z; });
 export function clearLoose() { L.n = 0; cnt.fill(0); L.ref.fill(null); }
 export function updLoose(dt) {
@@ -24,8 +24,8 @@ export function updLoose(dt) {
     const m = L.mode[k]; L.t[k] += dt; L.age[k] += dt;
     if (m === 1) { const q = L.t[k] / L.life[k]; if (q >= 1) { const x = L.x[k], y = L.y[k], z = L.z[k]; kill(k); target.hit?.(1, x, y, z); continue; } const e = q * q * (2.2 - 1.2 * q), u = 1 - e, s = Math.sin(q * 3.1416), w = Math.hypot(target.x - L.sx[k], target.z - L.sz[k]) * .16; L.x[k] = L.sx[k] * u + target.x * e + L.vx[k] * w * s; L.y[k] = L.sy[k] * u + target.y * e + L.vy[k] * 3 * s; L.z[k] = L.sz[k] * u + target.z * e; }
     else if (m === 0) {
-      L.vy[k] -= 38 * dt; let x = L.x[k] + L.vx[k] * dt, y = L.y[k] + L.vy[k] * dt, z = L.z[k] + L.vz[k] * dt; const a = Math.floor(x + W2), b = Math.floor(z + D2);
-      if (a >= 0 && b >= 0 && a < W && b < D) { const u = under(x, z, L.y[k] + .25), h = u + .55; if (u < 0 || y < h) { if (u >= 0) { const v = -L.vy[k]; y = h; if (v > 5) { L.vy[k] = v * rand(.28, .46); knocks++; if (v > kv) { kv = v; kx = x; kz = z; } L.wx[k] *= -.6; L.wz[k] *= .6; } else { L.vy[k] = 0; const f = Math.exp(-14 * dt); L.wx[k] *= f; L.wy[k] *= f; L.wz[k] *= f; L.qx[k] *= f; L.qz[k] *= f; } L.vx[k] *= .72; L.vz[k] *= .72; } else { x = L.x[k]; z = L.z[k]; L.vx[k] *= -.45; L.vz[k] *= -.45; if (under(x, z, y + .25) < 0) { y = L.y[k]; L.vy[k] *= -.3; } } } }
+      { const q = Math.exp(-1.5 * dt); L.vx[k] *= q; L.vz[k] *= q; L.vy[k] = L.vy[k] * Math.exp(-.8 * dt) - 34 * dt; } let x = L.x[k] + L.vx[k] * dt, y = L.y[k] + L.vy[k] * dt, z = L.z[k] + L.vz[k] * dt; const a = Math.floor(x + W2), b = Math.floor(z + D2);
+      if (a >= 0 && b >= 0 && a < W && b < D) { const u = under(x, z, L.y[k] + .25), h = u + .55; if (u < 0 || y < h) { if (u >= 0) { const v = -L.vy[k]; y = h; if (v > 6) { L.vy[k] = v * rand(.05, .16); knocks++; if (v > kv) { kv = v; kx = x; kz = z; } L.wx[k] *= -.6; L.wz[k] *= .6; } else { L.vy[k] = 0; const f = Math.exp(-14 * dt); L.wx[k] *= f; L.wy[k] *= f; L.wz[k] *= f; L.qx[k] *= f; L.qz[k] *= f; } L.vx[k] *= .72; L.vz[k] *= .72; } else { x = L.x[k]; z = L.z[k]; L.vx[k] *= -.45; L.vz[k] *= -.45; if (under(x, z, y + .25) < 0) { y = L.y[k]; L.vy[k] *= -.3; } } } }
       L.x[k] = x; L.y[k] = y; L.z[k] = z; if (L.t[k] > L.life[k] || y < -26) fly(k);
     } else if (m === 2) {
       const r = L.ref[k]; if (!r || r.dead) { L.mode[k] = 0; L.t[k] = 0; L.life[k] = .5; continue; } const dx = r.x - L.x[k], dy = r.y - L.y[k], dz = r.z - L.z[k], d = Math.hypot(dx, dy, dz) || 1; if (d < r.eat || L.t[k] > 3.5) { r.n = (r.n || 0) + 1; const x = L.x[k], y = L.y[k], z = L.z[k]; kill(k); r.on?.(x, y, z); target.hit?.(1, x, y, z, true); continue; }

@@ -3,16 +3,17 @@ import * as THREE from 'three';
 import { g } from './grid.js';
 import { M, delta, NX, NZ } from './monde.js';
 import { PW, PD, PAL } from './worlds.js';
-import { U, LIGHT, VERRE, scene, lin, Q } from './gfx.js';
+import { U, LIGHT, PAILLE, scene, lin, Q } from './gfx.js';
 const CAPF = 30000; let me = null, A, B, C, cols = [], lv = -1, st = { x: 1e9, y: 0, z: 0, a: 0, b: 0, c: 0, f: 0 }; export const loin = { n: 0, on: true };
 const VERT = `attribute vec4 aA, aB; attribute vec3 aC; varying vec3 vP, vN, vC; varying vec2 vS;
 void main(){ vec3 p=vec3(aA.x+position.x*aB.x, aA.y+position.y*aB.y, aA.z+position.z*aB.z); vP=p; vN=normal; vC=aC; vS=vec2(aA.w,aB.w); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
-const FRAG = () => `${LIGHT} ${VERRE} varying vec3 vP, vN, vC; varying vec2 vS; float h2(vec2 p){ return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5); }
-void main(){ vec3 a=vC, n=vN, q=vP+vec3(200.), V=normalize(cameraPosition-vP); float ln=1., f, bv; vec2 id, e; vec3 u=abs(n.x)>.5?vec3(0.,0.,1.):vec3(1.,0.,0.), w=n.y>.5?vec3(0.,0.,1.):vec3(0.,1.,0.);
+const FRAG = () => `${LIGHT} ${PAILLE} varying vec3 vP, vN, vC; varying vec2 vS; float h2(vec2 p){ return hh(p); }
+void main(){ vec3 a=vC, n=vN, q=vP+vec3(200.), V=normalize(cameraPosition-vP); float f, bv; vec2 id, e; vec3 u=abs(n.x)>.5?vec3(0.,0.,1.):vec3(1.,0.,0.), w=n.y>.5?vec3(0.,0.,1.):vec3(0.,1.,0.);
   if(n.y>.5){ vec2 z=fwidth(q.xz), c=q.xz/vec2(4.,2.); c.x+=mod(floor(c.y),2.)*.5; f=1.-smoothstep(.35,1.1,max(z.x,z.y)); id=floor(c); e=(fract(c)-.5)*vec2(4.,2.); bv=min(2.-abs(e.x),1.-abs(e.y)); }
   else { float s=abs(n.x)>.5?q.z:q.x, y=vP.y/1.2, x=s/4.+mod(floor(y),2.)*.5; f=1.-smoothstep(.3,1.,max(fwidth(vP.y),fwidth(s))); id=vec2(floor(x),floor(y)); e=vec2(fract(x)-.5,fract(y)-.5)*vec2(4.,1.2); bv=min(2.-abs(e.x),.6-abs(e.y)); }
-  a*=1.+(h2(id)-.5)*.2*f; ln=mix(.96,.5+.5*smoothstep(0.,.05,bv),f); float b=(1.-smoothstep(.02,.14,bv))*f; vec3 N=normalize(n+(u*(.02*(h2(id+3.)-.5))+w*(.02*(h2(id+7.)-.5)))*f);
-  float nl=max(dot(n,uSun),0.); vec3 tn=mix(a,vec3(1.),.42), c=teint(a,1.)*(mix(uGnd,uSky,n.y*.35+.6)*.77*mix(.75,1.,vS.x)+uSunC*(nl*.6+.32)*vS.x); c=mix(c,tn*(uSky*.85+uSunC*(.25+nl*.6)*vS.x),b*.75); c+=(tn*.5+.5)*traits(dot(e,vec2(.22))+h2(id+5.)+dot(V,vec3(.9,.4,.7)))*(1.-b)*.2*f*vS.x; c=brille(c,N,V,vS.x,vS.x,.7)*ln; gl_FragColor=vec4(haze(outc(c),vP),1.); }`;
+  a*=1.+(h2(id)-.5)*.26*f; float cr=mix(.86,.5+.5*smoothstep(0.,.2,bv),f), fn=1.-smoothstep(.04,.16,max(fwidth(e.x),fwidth(e.y))), t=.5; vec3 N=normalize(n+(u*(.05*(h2(id+3.)-.5))+w*(.08*(h2(id+7.)-.5)))*f);
+  if(fn>.01){ vec4 z=tas(e,h2(id)*90.); t=mix(.5,z.z,fn); cr*=mix(.9,.35+.65*z.w,fn); N=normalize(N+w*z.y*.5*fn); } float fl=1.-smoothstep(.03,.09,abs(abs(e.x)-1.1)); vec3 c0=mix(brin(a,t),vec3(.86,.72,.48),fl*fn*.7);
+  vec3 c=eclaire(c0*mix(.45,1.,cr),N,u,V,mix(.75,1.,vS.x),vS.x,.8); gl_FragColor=vec4(haze(outc(c),vP),1.); }`;
 export function initLoin() {
   const P = [], N = [], I = [], f = (a, b, c, d, n) => { const o = P.length / 3; for (const v of [a, b, c, d]) { P.push(...v); N.push(...n); } I.push(o, o + 1, o + 2, o, o + 2, o + 3); }; f([0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0], [0, 1, 0]); f([0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1], [0, 0, 1]); f([1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, -1]); f([1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 0]); f([0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0], [-1, 0, 0]);
   const G = new THREE.InstancedBufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); G.setIndex(I); const mk = (n, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(CAPF * k), k); a.setUsage(THREE.DynamicDrawUsage); G.setAttribute(n, a); return a; }; A = mk('aA', 4); B = mk('aB', 4); C = mk('aC', 3); G.instanceCount = 0;
