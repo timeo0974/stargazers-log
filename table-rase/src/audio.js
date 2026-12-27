@@ -1,0 +1,51 @@
+// Son : clacs de plastique synthétisés, gros chocs échantillonnés, musique générative dans la même gamme.
+import { G, save, rand, clamp } from './state.js';
+let A = null, out, sfx, mus, comp, bufs = {}, clacks = [], pluck, tinkB, noise, ready = false, last = 0, grains = 0, gT = 0;
+const PENTA = [0, 2, 4, 7, 9], semis = n => PENTA[n % 5] + 12 * Math.floor(n / 5), hz = n => 2 ** (n / 12);
+/** Fabrique un son percussif : quelques modes amortis plus un souffle de contact. */
+function modal(len, modes, nz, nd, dbl = 0) {
+  const sr = A.sampleRate, n = len * sr | 0, b = A.createBuffer(1, n, sr), d = b.getChannelData(0);
+  for (const o of dbl ? [0, dbl] : [0]) { const k = o * sr | 0, a = o ? .8 : dbl ? .55 : 1; for (let i = k; i < n; i++) { const t = (i - k) / sr; let v = 0; for (const [f, am, dc] of modes) v += Math.sin(6.2832 * f * t * (1 + .02 * Math.exp(-t * 300))) * am * Math.exp(-t / dc); d[i] += a * (v + (Math.random() * 2 - 1) * nz * Math.exp(-t / nd)); } }
+  let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); for (let i = 0; i < n; i++) d[i] *= .9 / m * Math.min(1, (n - i) / 200); return b;
+}
+export const SND = {
+  get on() { return ready; }, get ctx() { return A; }, get outNode() { return comp; },
+  init() {
+    if (A) { if (A.state !== 'running') A.resume?.(); return; } const C = window.AudioContext || window.webkitAudioContext; if (!C) return; try { A = new C({ latencyHint: 'interactive' }); } catch { return; }
+    comp = A.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.attack.value = .002; comp.release.value = .12; out = A.createGain(); out.connect(comp); comp.connect(A.destination); sfx = A.createGain(); mus = A.createGain(); sfx.connect(out); mus.connect(out); SND.vol();
+    for (let i = 0; i < 9; i++) { const q = rand(.86, 1.16); clacks.push(modal(.11, [[1150 * q, .5, .012], [2150 * q * rand(.95, 1.05), .9, .011], [3480 * q, .7, .008], [5200 * q * rand(.95, 1.05), .45, .006], [7600 * q, .22, .004]], .55, .0022, i % 3 ? rand(.009, .02) : 0)); }
+    pluck = modal(.7, [[523.25, 1, .16], [2093, .28, .045], [1046.5, .2, .09], [5300, .1, .012]], .08, .003); tinkB = modal(.5, [[2100, .7, .12], [3370, .6, .09], [5480, .5, .07], [7900, .3, .04]], .3, .002);
+    noise = A.createBuffer(1, A.sampleRate * 2, A.sampleRate); const nd = noise.getChannelData(0); let p = 0; for (let i = 0; i < nd.length; i++) { p = p * .86 + (Math.random() * 2 - 1) * .3; nd[i] = p; }
+    ready = true; const src = window.__SFX || {}; for (const k in src) { try { const s = atob(src[k]), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); A.decodeAudioData(u.buffer, b => { bufs[k] = b; SND.loaded = (SND.loaded || 0) + 1; }, () => { SND.bad = (SND.bad || 0) + 1; }); } catch { SND.bad = (SND.bad || 0) + 1; } } window.__SFX = null;
+  },
+  vol() { if (!A) return; sfx.gain.value = save.set.sfx * .9; mus.gain.value = save.set.mus * .34; },
+  pause(p) { if (A) p ? A.suspend?.() : A.resume?.(); },
+  play(b, g = 1, r = 1, pan = 0, when = 0, dst = sfx) { if (!ready || !b) return; const s = A.createBufferSource(), v = A.createGain(); s.buffer = b; s.playbackRate.value = r; v.gain.value = g; s.connect(v); if (pan && A.createStereoPanner) { const p = A.createStereoPanner(); p.pan.value = clamp(pan, -.8, .8); v.connect(p); p.connect(dst); } else v.connect(dst); s.start(A.currentTime + when); return s; },
+  smp(k, g = 1, r = 1, pan = 0, when = 0) { return SND.play(bufs[k], g, r, pan, when); },
+  /** Un grain autorisé ? Évite la bouillie quand cent briques sautent ensemble. */
+  slot(max) { const t = A ? A.currentTime : 0; if (t - gT > .05) { gT = t; grains = 0; } return ++grains <= max; },
+  pop(combo, pan = 0, soft = 1) {
+    if (!ready) return; if (SND.slot(7)) SND.play(clacks[Math.random() * 9 | 0], (.34 + rand(.14)) * soft, rand(.86, 1.2), pan, rand(.018));
+    if (A.currentTime - last > .055) { last = A.currentTime; const n = Math.min(19, combo / 7 | 0); SND.play(pluck, .2, hz(semis(n) - 5) * .75, pan * .5); }
+  },
+  rattle(n, v, x) { if (!ready) return; for (let i = 0; i < Math.min(n, 3); i++) if (SND.slot(9)) SND.play(clacks[Math.random() * 9 | 0], clamp(v / 60, .04, .26), rand(.62, .95), clamp(x / 40, -.6, .6), rand(.03)); },
+  coin(k) { if (ready && SND.slot(10)) SND.play(tinkB, .045, 1.15 + Math.min(k, 40) * .02, 0, rand(.02)); },
+  tink(p) { SND.play(tinkB, .3, rand(.8, 1), p); }, gold(p) { [0, 4, 7, 12].forEach((s, i) => SND.play(pluck, .34, hz(s + 12), p, i * .055)); SND.play(tinkB, .24, 1.3, p); },
+  hammer(k, p) { SND.smp('impactPlate_heavy_00' + (Math.random() < .5 ? 0 : 2), .8 * k, rand(.8, .95), p); SND.smp('ground_slam-1', .7 * k, rand(.9, 1.05), p); SND.sub(70, .5 * k); for (let i = 0; i < 6; i++) SND.play(clacks[i], .22 * k, rand(.6, .9), p + rand(-.3, .3), rand(.12)); },
+  boom(k = 1, p = 0) { SND.smp('explosionCrunch_00' + [0, 2, 3][Math.random() * 3 | 0], .8 * k, rand(.75, .95), p); SND.smp('lowFrequency_explosion_00' + (Math.random() < .5 ? 0 : 1), .85 * k, rand(.8, 1)); SND.sub(52, .7 * k); },
+  sub(f, g) { if (!ready) return; const o = A.createOscillator(), v = A.createGain(), t = A.currentTime; o.frequency.setValueAtTime(f * 2.4, t); o.frequency.exponentialRampToValueAtTime(f * .55, t + .28); v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(.001, t + .4); o.connect(v); v.connect(sfx); o.start(t); o.stop(t + .42); },
+  thud(k = 1, p = 0) { SND.smp('impactPunch_heavy_00' + (Math.random() < .5 ? 0 : 2), .5 * k, rand(.8, 1), p); }, whoosh(g = .4, r = 1) { SND.smp('whoosh-5', g, r); },
+  crumble(n) { const k = clamp(n / 120, .3, 1); SND.smp('ground_slam-3', .5 * k, .8); SND.smp('impactPlank_medium_002', .6 * k, .7, 0, .05); for (let i = 0; i < 14 * k; i++) SND.play(clacks[i % 9], .16, rand(.55, .9), rand(-.5, .5), rand(.6)); },
+  zone(n) { const b = n % 5; [0, 2, 4].forEach((s, i) => SND.play(pluck, .32, hz(semis(b + s + 3)), 0, i * .075)); SND.play(tinkB, .1, .75, 0, .2); },
+  click() { SND.smp('switch2', .4, rand(.95, 1.05)); SND.play(clacks[0], .15, 1); }, nope() { SND.smp('impactSoft_heavy_001', .4, .8); }, buy() { SND.smp('metalLatch', .4, 1.1); [0, 4, 7, 12, 16].forEach((s, i) => SND.play(pluck, .34, hz(s + 3), 0, i * .06)); },
+  tool() { SND.smp('impactBell_heavy_001', .4, 1.2); [0, 7, 12, 16, 19, 24].forEach((s, i) => SND.play(pluck, .36, hz(s), 0, .05 + i * .075)); },
+  win() { SND.smp('impactBell_heavy_001', .5, .9); const m = [[0, 0], [4, .13], [7, .26], [12, .39], [7, .55], [12, .68], [16, .81], [19, 1.0], [24, 1.2]]; for (const [s, t] of m) { SND.play(pluck, .42, hz(s), 0, t); SND.play(pluck, .2, hz(s - 12), 0, t); } for (const s of [0, 4, 7, 12, 16]) SND.play(pluck, .3, hz(s), 0, 1.5); SND.play(tinkB, .2, .7, 0, 1.5); },
+  /** Boucle de souffle (aspirateur, tornade, trou noir). Renvoie une fonction d'arrêt. */
+  loop(f, q, g, wob = 0, tone = 0) { if (!ready) return { set() { }, stop() { } }; const s = A.createBufferSource(), b = A.createBiquadFilter(), v = A.createGain(), t = A.currentTime; s.buffer = noise; s.loop = true; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; v.gain.setValueAtTime(.0001, t); v.gain.linearRampToValueAtTime(g, t + .18); s.connect(b); b.connect(v); v.connect(sfx); s.start(t, rand(1.5)); let l, lg, o; if (wob) { l = A.createOscillator(); lg = A.createGain(); l.frequency.value = wob; lg.gain.value = f * .35; l.connect(lg); lg.connect(b.frequency); l.start(); } if (tone) { o = A.createOscillator(); o.type = 'triangle'; o.frequency.value = tone; const og = A.createGain(); og.gain.value = .16; o.connect(og); og.connect(v); o.start(); } return { set(k) { b.frequency.setTargetAtTime(f * k, A.currentTime, .05); if (o) o.frequency.setTargetAtTime(tone * k, A.currentTime, .05); }, stop(d = .25) { const n = A.currentTime; v.gain.cancelScheduledValues(n); v.gain.setTargetAtTime(0, n, d / 3); for (const x of [s, l, o]) x?.stop(n + d * 2); } }; },
+  /* musique : marimba clairsemée sur quatre accords, toujours dans la gamme des clacs */
+  mt: 0, mi: 0,
+  music() { if (!ready || !save.set.mus || A.state !== 'running') return; const t = A.currentTime; if (SND.mt < t) SND.mt = t + .1; while (SND.mt < t + .25) { const i = SND.mi++, w = SND.mt - t, bar = (i >> 4) % 4, ch = [[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]][bar], s = i & 15, v = [.5, 0, 0, .3, 0, 0, .36, 0, .42, 0, .22, 0, .34, 0, 0, .2][s]; if (s === 0 || s === 8) SND.play(pluck, .85, hz(ch[0] - 24), 0, w, mus); if (v && Math.random() < .86) SND.play(pluck, v, hz(ch[(i * 7 + (i >> 4)) % 3] + (s > 7 && Math.random() < .4 ? 12 : 0)), rand(-.35, .35), w, mus); if (s % 4 === 2) SND.play(clacks[3], .06, 1.5, .2, w, mus); SND.mt += .19; } },
+};
+/* ---------- retour tactile : vibreur Android, interrupteur système sur iPhone (iOS 17.4+) ---------- */
+let hT = 0, lab = null; const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export function buzz(ms = 8, gap = 45) { if (!save.set.vib || G.manual) return; const n = performance.now(); if (n - hT < gap) return; hT = n; try { if (navigator.vibrate) navigator.vibrate(ms); else if (ios) { if (!lab) { lab = document.createElement('label'); lab.setAttribute('aria-hidden', 'true'); lab.style.cssText = 'position:fixed;left:-99px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none'; lab.innerHTML = '<input type="checkbox" switch tabindex="-1">'; lab.addEventListener('click', e => e.stopPropagation()); document.body.appendChild(lab); } lab.click(); } } catch { } }

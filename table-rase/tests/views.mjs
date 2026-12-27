@@ -1,0 +1,3 @@
+import { open, ALL } from './lib.mjs'; const land = process.argv[2] === 'l'; const a = await open('test', { save: { ...ALL, coins: 1234, cur: 'marteau', seen: { marteau: 9, cam: 1 } }, w: land ? 844 : 640, h: land ? 390 : 560 });
+for (let i = 0; i < 8; i++) { await a.ev(i => { TR.save.inf = Math.max(0, i - 6); TR.go(Math.min(6, i)); TR.U.uBuild.value = 99; TR.G.mode = 'x'; document.getElementById('hud').hidden = true; document.getElementById('ban').replaceChildren(); TR.cam.tp = 1; TR.cam.td = TR.X.fitDist(TR.g.W, TR.g.D, 1); TR.step(200); TR.cam.tz = -3; }, i); await a.step(60); await a.shot('v' + i); }
+await a.end();

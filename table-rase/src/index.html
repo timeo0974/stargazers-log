@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Table rase</title>
+<meta name="claude:search" content="Table rase : jeu 3D satisfaisant pour téléphone. Le monde est couvert de briques à tenons, il faut toutes les faire disparaître : d'abord à la main, puis avec une pelle, un marteau, un aspirateur, une bille géante, de la dynamite, une tornade et un trou noir. Un dessin caché apparaît sous les briques. Six mondes, puis des mondes sans fin.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffb52e">
+<style>/*FONTS*/
+/*CSS*/</style>
+<!--
+Ce fichier contient three.js :
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+Polices Bagel Fat One et Figtree : SIL Open Font License 1.1 (https://openfontlicense.org).
+Bruitages : CC0.
+-->
+</head>
+<body>
+<div id="app"><canvas id="cv" aria-label="Terrain de jeu en trois dimensions"></canvas></div>
+<div id="floats" aria-hidden="true"></div>
+<div id="hud" hidden>
+  <div id="top"><div id="coins" class="tile"><i class="stud"></i><b id="cn">0</b></div><div id="prog"><span id="wn"></span><b id="pc">0 %</b><div id="bar"><i></i></div></div><button id="bmenu" class="tile" aria-label="Mondes et réglages"><i></i><i></i><i></i></button></div>
+  <canvas id="mini" aria-label="Plan du monde : touche pour t’y rendre"></canvas>
+  <div id="combo" aria-hidden="true"><b></b><span></span></div>
+  <button id="find" class="brick" hidden>Où sont-elles ?</button>
+  <div id="low"><p id="hint"></p><div id="chips"></div><div id="dock" role="toolbar" aria-label="Outils"></div></div>
+</div>
+<div id="ban" aria-live="polite"></div>
+<div id="title" hidden><p>Balaye le titre avec ton doigt</p><button id="play" class="brick">Jouer</button></div>
+<div id="win" hidden><h1>Table rase&nbsp;!</h1><p id="wd"></p><dl id="ws"></dl><button id="next" class="brick"></button></div>
+<div id="sheet" hidden role="dialog" aria-modal="true" aria-label="Mondes et réglages"><div class="in"><header><h2>Mondes</h2><button id="close" class="tile" aria-label="Fermer">×</button></header><div id="cards"></div><h2>Réglages</h2><div id="sets"></div></div></div>
+<div id="err" hidden></div>
+<script>window.__SFX=/*SFX*/;</script>
+<script>/*JS*/</script>
+</body>
+</html>

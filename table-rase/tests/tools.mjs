@@ -1,0 +1,7 @@
+// Chaque outil en action : node tests/tools.mjs [outils...]
+import { open, ALL } from './lib.mjs';
+const ids = process.argv.slice(2); const W = +(process.env.W ?? 1);
+for (const id of ids) { const a = await open('test&w=' + W, { save: { ...ALL, cur: id } }); await a.step(330); const n0 = await a.ev(() => TR.g.left);
+  await a.ev(id => { const { T, view } = TR; const x = view.w / 2, y = view.h * .44; window.go = (n, f) => { for (let i = 0; i < n; i++) { f(i / n); TR.step(1); } }; T.press(x - 110, y - 40); if (id === 'dynamite') { T.release(); TR.step(12); T.press(x + 10, y + 60); T.release(); TR.step(12); T.press(x + 100, y - 60); T.release(); TR.step(12); T.press(x - 60, y + 110); T.release(); } else if (id === 'trou') { T.release(); T.press(x, y); T.release(); } else go(id === 'marteau' ? 34 : 26, t => T.drag(x - 110 + t * 190, y - 40 + Math.sin(t * 5) * 40)); }, id);
+  const fr = { main: [1, 8], pelle: [1, 10], marteau: [1, 9], aspirateur: [14, 20], bille: [30, 40], dynamite: [20, 14], tornade: [40, 60], trou: [90, 50] }[id]; await a.shot('o_' + id + '1'); for (let k = 0; k < 2; k++) { await a.ev(([n, id]) => { for (let i = 0; i < n; i++) { if (id !== 'dynamite' && id !== 'trou') TR.T.drag(TR.view.w / 2 + 80 - i * 2.4 - (window.kk || 0) * 60, TR.view.h * .44 + 40 + i * 1.5); TR.step(1); } window.kk = 1; }, [fr[k], id]); await a.shot('o_' + id + (k + 2)); }
+  console.log(id, n0, '→', await a.ev(() => [TR.g.left, TR.L.n, TR.G.combo])); if (a.log.length) console.log(a.log.join('\n')); await a.b.close(); }

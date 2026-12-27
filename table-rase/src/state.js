@@ -1,0 +1,22 @@
+// État partagé, petits outils de calcul, sauvegarde.
+export const G = { mode: 'boot', t: 0, dt: 0, rdt: 0, hit: 0, slow: 1, slowT: 0, combo: 0, comboT: 0, comboMax: 0, manual: false };
+export const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
+export const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }, rand = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0];
+export const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+export const num = v => Math.floor(v).toLocaleString('fr-FR').replace(/\u202f/g, ' ');
+const L = {}; export const on = (e, f) => { (L[e] ||= []).push(f); }, emit = (e, a) => { for (const f of L[e] || []) f(a); };
+
+/* ---------- actions différées, en temps de jeu ---------- */
+const Q = []; export const later = (s, f) => { Q.push({ t: G.t + s, f }); };
+export const runLater = () => { for (let i = Q.length - 1; i >= 0; i--) if (Q[i].t <= G.t) { const q = Q[i]; Q[i] = Q[Q.length - 1]; Q.pop(); q.f(); } };
+export const clearLater = () => { Q.length = 0; };
+
+/* ---------- sauvegarde ---------- */
+const KEY = 'tablerase.v1', DEF = () => ({ v: 1, coins: 0, total: 0, tools: { main: [0, 0] }, robots: 0, robotV: 0, cur: 'main', world: 0, worlds: {}, inf: 0, best: 0, seen: {}, set: { sfx: .9, mus: .5, vib: true, shake: 1 } });
+export let save = DEF(); let mem = false;
+export function load() { try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s?.v === 1) { const d = DEF(); save = { ...d, ...s, set: { ...d.set, ...s.set } }; } } catch { mem = true; } }
+export function store() { if (mem) return; try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { mem = true; } }
+export function wipe() { const set = save.set; save = DEF(); save.set = set; store(); }
+/** Tableau de bits compact pour retenir les briques déjà enlevées. */
+export const pack = (n, f) => { const b = new Uint8Array(Math.ceil(n / 8)); for (let i = 0; i < n; i++) if (f(i)) b[i >> 3] |= 1 << (i & 7); let s = ''; for (const v of b) s += String.fromCharCode(v); return btoa(s); };
+export const unpack = s => { const r = atob(s), b = new Uint8Array(r.length); for (let i = 0; i < r.length; i++) b[i] = r.charCodeAt(i); return i => b[i >> 3] >> (i & 7) & 1; };

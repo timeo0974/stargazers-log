@@ -1,0 +1,15 @@
+{
+  "name": "table-rase",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TABLE RASE : le monde est couvert de briques, fais-les toutes disparaître",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@fontsource/bagel-fat-one": "^6.0.0",
+    "@fontsource/figtree": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  }
+}
