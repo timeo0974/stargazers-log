@@ -61,9 +61,7 @@ const WORN = /* glsl */ `
   carveN = vec2(-tilt.x, -tilt.y) * 1.55 * crowd * mix(.45, 1., nearby);
   snow *= 1. + clamp(t0, -1., 1.) * mix(.05, .1, nearby) * crowd;
   // grains : boulettes et sucre, éclairés un par un
-  vec2 gx = dFdx(vec2(u, s)), gy = dFdy(vec2(u, s));
-  vec4 g0 = vec4(.5), g1 = fine;
-  if (farness < 42.) g0 = textureGrad(uPowder, vec2(u, s) / .62 + wide.xy * .3, gx / .62, gy / .62);
+  vec4 g0 = texture2D(uPowder, vec2(u, s) / .62 + wide.xy * .3), g1 = fine;
   float crumbs = smoothstep(.5, .78, g0.b * .6 + g1.b * .4) * (vWorn * .9 + .4 * beaten) * (1. - smoothstep(10., 42., farness));
   carveN += (g0.xy * 2. - 1.) * (vWorn * 1.15 + .62 * beaten) * (1. - smoothstep(9., 38., farness)) + (g1.xy * 2. - 1.) * (.2 + .35 * vWorn) * nearby;
   snow *= 1. + crumbs * .07 - vWorn * .035;
@@ -104,10 +102,12 @@ const COLOR = /* glsl */ `
     #endif
     float deep = ${GROOVE.toFixed(3)} * carved, up = max(dot(v, snowN), .1);
     vec2 slide = -vec2(dot(v, tx), dot(v, ts)) / up * deep / TILE;
+    // le relief se lit sans filtrage fin : seule la couleur finale en a besoin
+    float lod = max(0., .5 * log2(length(dx) * length(dy) * 262144.) - .5);
     float dt = 1. / uPom, d = 0., was = 0., h = 0.;
     vec2 q = cuv;
     for (int i = 0; i < 32; i++) {
-      h = 1. - textureGrad(uCord, q, dx, dy).b;
+      h = 1. - textureLod(uCord, q, lod).b;
       if (d >= h || float(i) >= uPom) break;
       was = h - d; d += dt; q = cuv + slide * d;
     }
@@ -122,7 +122,7 @@ const COLOR = /* glsl */ `
       float block = 0.;
       for (int i = 1; i <= 6; i++) {
         float t = float(i) / 6. * d;
-        block = max(block, (textureGrad(uCord, q + run * t, dx, dy).b - (1. - d + t)) * (1.15 - float(i) / 6. * .7));
+        block = max(block, (textureLod(uCord, q + run * t, lod).b - (1. - d + t)) * (1.15 - float(i) / 6. * .7));
       }
       snowSelf = mix(1., .42, smoothstep(.02, .3, block) * smoothstep(0., .25, carved));
     }
@@ -194,8 +194,9 @@ export const OLD = { value: null as Texture | null };
 
 export function snowMaterial(course: Course, aniso: number) {
   const park = course.id === 'snowpark';
-  if (park) OLD.value ??= oldTracks(aniso);
-  POWDER.value ??= powder(aniso);
+  // le filtrage fin ne sert qu'aux motifs nets vus en biais : stries, puis traces. Les bosses molles s'en passent.
+  if (park) OLD.value ??= oldTracks(Math.max(2, aniso / 4));
+  POWDER.value ??= powder(Math.max(1, aniso / 8));
   CORD.value ??= corduroy(aniso);
   const m = new MeshStandardMaterial({ color: new Color(1, 1, 1), roughness: 0.78, metalness: 0 });
   return weathered(m, {
@@ -236,6 +237,28 @@ export function snowMaterial(course: Course, aniso: number) {
   });
 }
 
+/**
+ * Niveaux de détail de la neige. `error` = écart de hauteur toléré, en mètres, choisi pour rester sous un pixel à partir de `from`.
+ * `bend` = écart toléré sur la normale, `step` = plus longue maille le long de la piste.
+ */
+export const DETAIL = [{ from: 0, error: 0, bend: 0, step: 0 }, { from: 42, error: 0.03, bend: 0.03, step: 7 }, { from: 140, error: 0.11, bend: 0.08, step: 18 }, { from: 320, error: 0.32, bend: 0.16, step: 40 }] as const;
+
+/** Garde le moins de rangs possible : entre deux rangs gardés, tous les autres restent à moins de la tolérance de la ligne droite. */
+export function thin(n: number, at: (i: number) => number, far: (a: number, b: number, k: number, t: number) => boolean, step: number) {
+  const keep = [0];
+  for (let a = 0; a < n - 1; ) {
+    let b = a + 1;
+    while (b + 1 < n && at(b + 1) - at(a) <= step) {
+      let ok = true;
+      for (let k = a + 1; k <= b && ok; k++) ok = !far(a, b + 1, k, (at(k) - at(a)) / (at(b + 1) - at(a)));
+      if (!ok) break;
+      b++;
+    }
+    keep.push(b); a = b;
+  }
+  return keep;
+}
+
 /** Maillage de la montagne : chaque sommet est posé sur `height()`, la même fonction que la physique. */
 export function buildTerrain(course: Course, aniso: number) {
   const { centerX, halfWidth, height, normalAt } = course;
@@ -258,25 +281,53 @@ export function buildTerrain(course: Course, aniso: number) {
         p += 3; q += 3;
       }
     }
-    const idx = new Uint16Array((rs.length - 1) * (nc - 1) * 6);
-    let k = 0;
-    for (let i = 0; i < rs.length - 1; i++)
-      for (let j = 0; j < nc - 1; j++) {
-        const o = i * nc + j;
-        idx[k++] = o; idx[k++] = o + 1; idx[k++] = o + nc;
-        idx[k++] = o + 1; idx[k++] = o + nc + 1; idx[k++] = o + nc;
+    const idx: number[] = [], ranges: Array<[number, number]> = [], nr = rs.length;
+    const quad = (r0: number, r1: number, c0: number, c1: number) => idx.push(r0 * nc + c0, r0 * nc + c1, r1 * nc + c0, r0 * nc + c1, r1 * nc + c1, r1 * nc + c0);
+    for (const { error, bend, step } of DETAIL) {
+      const start = idx.length;
+      if (!error) for (let i = 0; i < nr - 1; i++) for (let j = 0; j < nc - 1; j++) quad(i, i + 1, j, j + 1);
+      else {
+        const off = (a: number, b: number, k: number, t: number, m: (i: number) => number) => {
+          const A = m(a), B = m(b), K = m(k), mix = (v: Float32Array, c: number) => Math.abs(v[A * 3 + c] + (v[B * 3 + c] - v[A * 3 + c]) * t - v[K * 3 + c]);
+          // hors piste, derrière la lisière, l'œil est bien moins exigeant
+          const away = Math.abs(snow[K * 3]), slack = away > 36 ? 5 : away > 17 ? 2 : 1;
+          return mix(pos, 1) > error * slack || mix(nor, 0) > bend * slack || mix(nor, 2) > bend * slack || mix(snow, 2) > bend * 3;
+        };
+        const R = thin(nr, (i) => rs[i], (a, b, k, t) => { for (let j = 0; j < nc; j++) if (off(a, b, k, t, (i) => i * nc + j)) return true; return false; }, step);
+        const C = thin(nc, (j) => cols[j], (a, b, k, t) => { for (const i of R) if (off(a, b, k, t, (j) => i * nc + j)) return true; return false; }, step * 3);
+        for (let i = 0; i < R.length - 1; i++) for (let j = 0; j < C.length - 1; j++) {
+          const r0 = R[i], r1 = R[i + 1], c0 = C[j], c1 = C[j + 1], top = i === 0, low = i === R.length - 2;
+          // aux deux bouts du morceau, toutes les colonnes restent : il se raccorde sans fente à un voisin plus détaillé
+          if (!top && !low) { quad(r0, r1, c0, c1); continue; }
+          if (top) { for (let c = c0; c < c1; c++) idx.push(r0 * nc + c, r0 * nc + c + 1, r1 * nc + c0); } else idx.push(r0 * nc + c0, r0 * nc + c1, r1 * nc + c0);
+          if (low) { for (let c = c0; c < c1; c++) idx.push(r1 * nc + c + 1, r1 * nc + c, r0 * nc + c1); } else idx.push(r0 * nc + c1, r1 * nc + c1, r1 * nc + c0);
+        }
       }
+      ranges.push([start, idx.length - start]);
+    }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(pos, 3));
     g.setAttribute('normal', new BufferAttribute(nor, 3));
     g.setAttribute('aSnow', new BufferAttribute(snow, 3));
-    g.setIndex(new BufferAttribute(idx, 1));
+    g.setIndex(new BufferAttribute(new Uint16Array(idx), 1));
+    g.setDrawRange(...ranges[0]);
     g.computeBoundingSphere();
     g.boundingSphere ??= new Sphere();
     const m = new Mesh(g, mat);
     m.matrixAutoUpdate = false;
     m.layers.enable(RELIEF_LAYER);
+    m.userData = { from: rs[0], to: rs[nr - 1], ranges };
     group.add(reflects(castsShade(m)));
   }
   return group;
+}
+
+/** Choisit le détail de chaque morceau de neige selon sa distance. @param s position de la caméra le long de la piste */
+export function detailTerrain(terrain: Group, s: number) {
+  for (const m of terrain.children as Mesh[]) {
+    const { from, to, ranges } = m.userData as { from: number; to: number; ranges: Array<[number, number]> }, d = Math.max(from - s, s - to, 0);
+    let k = DETAIL.length - 1;
+    while (k > 0 && d < DETAIL[k].from) k--;
+    m.geometry.setDrawRange(...ranges[k]);
+  }
 }

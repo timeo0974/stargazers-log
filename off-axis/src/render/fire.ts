@@ -5,6 +5,7 @@ import type { Course } from '../course/course.ts';
 import { rng } from '../course/maths.ts';
 import { air, AIR_FRAG, weathered } from './atmosphere.ts';
 import { castsNear } from './cascades.ts';
+import { merge } from './park.ts';
 
 /** Bruit 3D qui se répète, pour la matière de la fumée. */
 function cloud(n = 40) {
@@ -158,12 +159,16 @@ export class Fires {
       }
       this.list.push({ smoke: m, haze, at });
     };
-    const solid = (g: BufferGeometry, k: MeshStandardMaterial) => { const m = new Mesh(g, k); m.matrixAutoUpdate = false; this.group.add(castsNear(m)); };
+    // un objet par foyer et par matière, pas un par barreau
+    const parts = new Map<MeshStandardMaterial, BufferGeometry[]>();
+    const solid = (g: BufferGeometry, k: MeshStandardMaterial) => { parts.set(k, [...(parts.get(k) ?? []), g]); };
+    const settle = () => { for (const [k, list] of parts) { const m = new Mesh(merge(list), k); m.matrixAutoUpdate = false; this.group.add(castsNear(m)); } parts.clear(); };
     const brazier = (x: number, z: number, lean: number) => {
       const y = height(x, z);
       solid(new CylinderGeometry(0.42, 0.27, 0.42, 14, 1, true).translate(x, y + 0.82, z), iron);
       solid(new CylinderGeometry(0.28, 0.28, 0.05, 14).translate(x, y + 0.64, z), iron);
       for (let i = 0; i < 3; i++) solid(new CylinderGeometry(0.025, 0.025, 0.85, 5).rotateX(0.24).translate(0, 0.33, 0.28).rotateY((i / 3) * Math.PI * 2).translate(x, y, z), iron);
+      settle();
       add(x, z, { top: 1.15, h: 9, r: 0.34, wide: 0.24, dens: 2.6, tint: new Color(0.62, 0.62, 0.68), glow: new Color(0.9, 0.26, 0.05), flame: [0.95, 1.25], lean });
     };
     // feux et fumigènes vont avec le lever de soleil de Big Air, pas avec un park en plein jour
@@ -177,6 +182,7 @@ export class Fires {
       for (const k of [-1, 1]) {
         const s = q.lip - 5, x = centerX(s) + k * (kickerHalf(q, s) + 5.6), y = height(x, -s);
         solid(new CylinderGeometry(0.035, 0.035, 1.3, 7).translate(x, y + 0.45, -s), tubeMat);
+        settle();
         add(x, -s, { top: 1.05, h: 19, r: 0.4, wide: 0.36, dens: 2.4, tint: new Color(1.25, 0.5, 0.12), glow: new Color(5, 1.1, 0.12), flame: [0.28, 0.42], lean: k });
       }
     });

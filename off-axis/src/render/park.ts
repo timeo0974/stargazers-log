@@ -16,7 +16,7 @@ const paint = (color: Color, roughness = 0.6, metalness = 0) => weathered(new Me
 const casts = <T extends Mesh>(o: T) => castsNear(bakes(o));
 
 /** Réunit des formes simples en une seule. */
-function merge(list: BufferGeometry[]) {
+export function merge(list: BufferGeometry[]) {
   const parts = list.map((g) => (g.index ? g.toNonIndexed() : g)), g = new BufferGeometry();
   for (const [name, size] of [['position', 3], ['normal', 3]] as const) {
     const out = new Float32Array(parts.reduce((n, p) => n + p.getAttribute(name).array.length, 0));
@@ -56,7 +56,7 @@ export class ParkSet {
       if (i % 2 === 0) heads.push(m.clone().multiply(new Matrix4().makeRotationY(side * Math.PI * 0.5)));
     }
     scatter(this.group, merge([new CylinderGeometry(0.15, 0.22, 11.6, 12).translate(0, 5.8, 0), new CylinderGeometry(0.2, 0.2, 0.05, 12).translate(0, 8.1, 0)]), grey, right);
-    scatter(this.group, merge([new CylinderGeometry(0.52, 0.52, 2.15, 18).translate(0, 1.42, 0), new TorusGeometry(0.49, 0.045, 8, 18).rotateX(Math.PI / 2).translate(0, 2.5, 0)]), red, right);
+    scatter(this.group, merge([new CylinderGeometry(0.52, 0.52, 2.15, 18).translate(0, 1.42, 0), new TorusGeometry(0.49, 0.045, 5, 14).rotateX(Math.PI / 2).translate(0, 2.5, 0)]), red, right);
     scatter(this.group, merge([0.55, 1.45, 2.1].map((y) => new CylinderGeometry(0.532, 0.532, 0.055, 18, 1, true).translate(0, y, 0))), dark, right);
     scatter(this.group, new SphereGeometry(0.51, 14, 6, 0, 6.29, 0, 1.4).scale(1, 0.34, 1).translate(0.02, 2.49, 0), snow, right);
     const bulbs: BufferGeometry[] = [], frames: BufferGeometry[] = [new BoxGeometry(2.9, 0.1, 0.1).translate(0, 11.35, 0), new BoxGeometry(2.3, 0.08, 0.08).translate(0, 10.75, 0)];
@@ -99,7 +99,7 @@ export class ParkSet {
     }
     this.group.add(reflects(casts(new Mesh(merge(ropes), dark))));
     const wheels: BufferGeometry[] = [];
-    for (const side of [-1, 1]) for (let i = -3; i <= 3; i++) wheels.push(new CylinderGeometry(0.2, 0.2, 0.09, 12).rotateZ(Math.PI / 2).translate(side * LIFT.gauge, LIFT.height - 0.24, i * 0.42));
+    for (const side of [-1, 1]) for (let i = -3; i <= 3; i++) wheels.push(new CylinderGeometry(0.2, 0.2, 0.09, 8).rotateZ(Math.PI / 2).translate(side * LIFT.gauge, LIFT.height - 0.24, i * 0.42));
     const at = towers.map((s) => new Matrix4().setPosition(LIFT.x, height(LIFT.x, -s), -s));
     scatter(this.group, merge([
       new CylinderGeometry(0.24, 0.42, LIFT.height + 0.6, 12).translate(0, LIFT.height / 2, 0), new BoxGeometry(LIFT.gauge * 2 + 1.1, 0.34, 0.42).translate(0, LIFT.height + 0.28, 0),

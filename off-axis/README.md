@@ -64,13 +64,21 @@ Rails : accroche seulement par le dessus et à 35 cm de l'axe au plus ; décalé
 - `src/course/` : une description par piste (`big-air.ts`, `snowpark.ts`), avec sa fonction hauteur, ses kickers et ses rails. `rail.ts` : un rail est une courbe 3D avec un rayon.
 - `src/physics/ride.ts` : la glisse sur un rail, l'équilibre et l'angle des skis.
 - `src/render/world.ts` : tout ce qui se voit d'une piste ; libéré quand on change de piste.
-
 - `src/course/course.ts` : ce qu'une piste doit fournir, dont `height(x, z)`. Maillage, physique, traces, arbres et caméra passent tous par elle.
 - `src/physics/skier.ts` : pas fixe à 120 Hz. Le virage vient de l'inclinaison du corps ; le décollage garde la vitesse du dernier pas sur la face, sans rien ajouter d'autre que le pop.
 - `src/physics/air.ts` : rotation en l'air par quaternions, un axe fixe dans le monde (phi) et l'axe tête-pieds (psi). Les degrés sont intégrés, jamais lus dans des angles d'Euler.
 - `src/physics/constants.ts` : tous les réglages de sensation.
 - `src/camera/chase.ts` : suit la trajectoire, jamais l'orientation du skieur.
 - `src/render/` : neige, forêt, brume, skieur, traces, poudreuse. Les ombres du décor sont calculées une seule fois au chargement ; seule l'ombre du skieur est dynamique.
+
+## Performance
+
+- Cinq niveaux d'image : minimal, léger, équilibré, élevé, ultra. Le jeu choisit seul (départ : léger sur téléphone, élevé sur PC), vise 60 images par seconde et retient le niveau trouvé. Bouton « Graphismes » pour l'imposer.
+- Le relief a quatre niveaux de détail selon la distance ; l'écart reste sous un pixel, sans fente entre les morceaux.
+- Calculés une seule fois au chargement (`src/render/bake.ts`, `shade.ts`) : ombres du décor, nuages, roche des montagnes.
+- En pause, rien n'est redessiné. Au menu, une image sur deux après cinq secondes.
+- Si le téléphone vide la carte graphique (changement d'application), la montagne est recalculée au retour et la descente reprend.
+- Coût d'une image en rendu logiciel, avant et après : téléphone, Snowpark 322 → 145 ms, Big Air 206 → 91 ms ; PC, 1170 → 450 ms et 1040 → 280 ms. Ces chiffres se comparent entre eux, ils ne donnent pas les images par seconde d'un vrai appareil.
 
 ## Construire et tester
 
@@ -106,9 +114,9 @@ Les outils de capture lisent `dist/` : lancer `npm run build` avant.
 ### Restes connus du Snowpark
 
 - Pointe à 75-76 km/h après le kicker final avec W, au-dessus des 65 km/h visés.
-- Les kickers donnent 0,9 à 1,8 s en l'air sans pop : un 180 ou un 360, pas de cork 720.
+- Les kickers donnent 0,9 à 1,9 s en l'air sans pop : un 180 ou un 360, pas de cork 720.
 - Neige moins granuleuse que la référence, sapins un peu réguliers, textures peintes par le code et non photographiées.
-- En rendu logiciel, une image coûte environ un quart de plus que sur Big Air.
+- En rendu logiciel, une image coûte encore 1,6 fois celle de Big Air.
 
 ### Restes connus de la phase 2
 

@@ -32,9 +32,14 @@ describe('qualité automatique', () => {
     expect(g.level).toBe(1);
   });
   it('ne prend pas un téléphone bridé à 30 i/s pour un téléphone lent', () => {
-    const g = new Governor(1, 26.5);
-    for (let i = 0; i < 1200; i++) g.sample(i % 3 ? 33 : 34);
-    expect(g.level).toBe(1);
+    const g = new Governor(1, 1000 / 60);
+    for (let i = 0; i < 1500; i++) g.sample(i % 3 ? 33 : 34);
+    expect(g.level).toBeGreaterThanOrEqual(3);
+  });
+  it('laisse au plus bas un téléphone vraiment lent', () => {
+    const g = new Governor(1, 1000 / 60);
+    for (let i = 0; i < 1500; i++) g.sample(28 + (i % 5) * 4);
+    expect(g.level).toBe(0);
   });
   it('respecte le niveau choisi par le joueur', () => {
     const g = new Governor(2, 1000 / 60);
@@ -43,7 +48,7 @@ describe('qualité automatique', () => {
     expect(g.level).toBe(3);
   });
   it('chaque niveau coûte plus cher que le précédent', () => {
-    for (let i = 1; i < LEVELS.length; i++) for (const k of ['ratio', 'pom', 'cascades', 'shadow', 'smoke', 'blur', 'mirror'] as const) expect(LEVELS[i][k]).toBeGreaterThanOrEqual(LEVELS[i - 1][k]);
+    for (let i = 1; i < LEVELS.length; i++) for (const k of ['ratio', 'pom', 'cascades', 'shadow', 'taps', 'trees', 'smoke', 'blur', 'mirror'] as const) expect(LEVELS[i][k]).toBeGreaterThanOrEqual(LEVELS[i - 1][k]);
   });
 });
 

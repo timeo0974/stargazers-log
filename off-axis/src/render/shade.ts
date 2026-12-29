@@ -92,7 +92,7 @@ void main() {
 /** Déplie la piste dans une texture et y range la part de soleil reçue par chaque point de neige. */
 export async function bakeGround(renderer: WebGLRenderer, terrain: Object3D, view: Matrix3, long: number, aniso: number, breath: () => Promise<void>) {
   const rt = new WebGLRenderTarget(long / 8, long, { format: RGFormat, type: UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
-  rt.texture.anisotropy = aniso;
+  rt.texture.anisotropy = Math.max(2, aniso / 4);
   made.push(rt);
   const mat = new ShaderMaterial({ vertexShader: BAKE_VERT, fragmentShader: BAKE_FRAG, side: DoubleSide, depthTest: false, depthWrite: false, uniforms: { ...air, uLightView: { value: view } } });
   const cam = new Ortho(), auto = renderer.autoClear;

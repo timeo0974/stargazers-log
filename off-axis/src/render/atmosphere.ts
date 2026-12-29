@@ -1,8 +1,9 @@
 import {
   BackSide, Color, DirectionalLight, HemisphereLight, Mesh, ShaderChunk, ShaderMaterial, SphereGeometry, Vector3, Vector4,
-  type CubeTexture, type IUniform, type Material, type Scene, type Texture, Matrix4, Vector2,
+  type CubeTexture, type IUniform, type Material, type Scene, type Texture, type WebGLRenderer, Matrix4, Vector2,
 } from 'three';
 import { rad } from '../course/maths.ts';
+import { bake } from './bake.ts';
 
 /** Direction vers un astre : azimut mesuré depuis l'axe de la piste, positif vers la gauche. */
 const skyDir = (azimuth: number, elevation: number) =>
@@ -64,7 +65,7 @@ export const air = {
   // relief seul, sans arbres ni objets : complète les cascades, qui ne contiennent pas la neige
   uReliefMap: { value: null as Texture | null },
   // ombres en cascade
-  uCasc: { value: null as Texture | null }, uCascMat: { value: [new Matrix4(), new Matrix4(), new Matrix4()] }, uCascTexel: { value: new Vector3(1, 1, 1) }, uCascN: { value: 0 },
+  uCasc: { value: null as Texture | null }, uCascMat: { value: [new Matrix4(), new Matrix4(), new Matrix4()] }, uCascTexel: { value: new Vector3(1, 1, 1) }, uCascN: { value: 0 }, uTaps: { value: 8 },
   // reflets dynamiques, direction et couleur du soleil qui éclaire
   uMirror: { value: null as CubeTexture | null }, uMirrorTop: { value: 7 }, uLight: { value: new Vector3() }, uLightCol: { value: new Color() }, uSkyCol: { value: new Color() },
   uPom: { value: 0 },
@@ -95,15 +96,15 @@ export const CASCADE_FRAG = /* glsl */ `
 uniform highp sampler2DShadow uCasc;
 uniform mat4 uCascMat[3];
 uniform vec3 uCascTexel;
-uniform int uCascN;
+uniform int uCascN, uTaps;
 float cascadeTaps(vec3 c, int k, float soft) {
-  float s = 0., span = uCascTexel[k] * float(textureSize(uCasc, 0).y);
-  for (int i = 0; i < 8; i++) {
-    float f = (float(i) + .5) / 8., t = float(i) * 2.39996;
-    vec2 p = clamp(c.xy + vec2(cos(t), sin(t)) * sqrt(f) * soft / span, .002, .998);
-    s += texture(uCasc, vec3((p.x + float(k)) / 3., p.y, c.z));
-  }
-  return s / 8.;
+  // quatre lectures, ou huit en qualité haute. Directions écrites d'avance : ni sinus, ni boucle à longueur variable
+  float s = 0., r = soft / (uCascTexel[k] * float(textureSize(uCasc, 0).y)) / sqrt(float(uTaps));
+  #define TAP(X, Y) { vec2 p = clamp(c.xy + vec2(X, Y) * r, .002, .998); s += texture(uCasc, vec3((p.x + float(k)) / 3., p.y, c.z)); }
+  TAP(.7071, 0.) TAP(-.9031, .8273) TAP(.1382, -1.5751) TAP(1.1383, 1.4847)
+  if (uTaps <= 4) return s * .25;
+  TAP(-2.0889, -.3695) TAP(1.9788, -1.2588) TAP(-.6618, 2.4621) TAP(-1.2623, -2.4303)
+  return s * .125;
 }
 vec2 cascadeLight(vec3 wpos, vec3 wn) {
   float lit = 0., left = 1.;
@@ -197,17 +198,27 @@ export function weathered<T extends Material>(m: T, o: PatchOptions = {}): T {
       ));
     sh.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => JSON.stringify([o.vertPars, o.vertMain, o.fragPars, o.color, o.normal, o.after, shade, o.taps, o.lit]);
+  const key = JSON.stringify([o.vertPars, o.vertMain, o.fragPars, o.color, o.normal, o.after, shade, o.taps, o.lit]);
+  m.customProgramCacheKey = () => key;
   return m;
 }
 
-const SKY_FRAG = /* glsl */ `
+/** Voile de nuages, déplié sur la moitié haute de la sphère du ciel. */
+const CLOUD_VERT = /* glsl */ `varying vec3 vDir; void main() { vDir = position; gl_Position = vec4(uv.x * 2. - 1., (uv.y - .5) * 4. - 1., 0., 1.); }`;
+const CLOUD_FRAG = /* glsl */ `
 varying vec3 vDir;
-uniform vec3 uSun, uZenith, uMid, uHorizon, uGlow, uFogCool, uFogWarm;
-uniform float uDisc, uCloud;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a * n(p); p = p * 2.03 + 11.7; a *= .5; } return v; }
+void main() {
+  vec3 d = normalize(vDir);
+  gl_FragColor = vec4(smoothstep(.42, .86, fbm(d.xz / (max(d.y, 0.) + .16) * vec2(.55, 1.5) + 3.1)));
+}`;
+
+const SKY_FRAG = /* glsl */ `
+varying vec3 vDir; varying vec2 vSky; uniform sampler2D uVeil;
+uniform vec3 uSun, uZenith, uMid, uHorizon, uGlow, uFogCool, uFogWarm;
+uniform float uDisc, uCloud;
 void main() {
   vec3 d = normalize(vDir);
   float y = max(d.y, 0.);
@@ -217,8 +228,7 @@ void main() {
   col = mix(col, uZenith, smoothstep(.16, .85, y));
   col = mix(low, col, smoothstep(-.02, .11, d.y));
   // voile de nuages étirés, plus dense près du soleil
-  vec2 p = d.xz / (d.y + .16);
-  float c = smoothstep(.42, .86, fbm(p * vec2(.55, 1.5) + 3.1));
+  float c = texture2D(uVeil, vec2(vSky.x, max(vSky.y * 2. - 1., .001))).r;
   float band = smoothstep(.0, .12, d.y) * (1. - smoothstep(.35, .8, d.y));
   col = mix(col, mix(uMid * 1.25, uGlow * 1.05, pow(toSun, 5.)), c * band * .6 * uCloud);
   // soleil voilé : disque adouci et large halo
@@ -236,15 +246,22 @@ export class Atmosphere {
   readonly sky: Mesh;
   mood: Mood = DAWN;
 
-  constructor(scene: Scene) {
+  constructor(scene: Scene, renderer: WebGLRenderer, clouds: number) {
     this.sky = new Mesh(new SphereGeometry(1, 48, 24), new ShaderMaterial({
-      side: BackSide, depthWrite: false, depthTest: false, uniforms: air,
-      vertexShader: /* glsl */ `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position.z = gl_Position.w * .99999; }`,
+      side: BackSide, depthWrite: false, uniforms: { ...air, uVeil: { value: null as Texture | null } },
+      vertexShader: /* glsl */ `varying vec3 vDir; varying vec2 vSky; void main() { vDir = position; vSky = uv; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position.z = gl_Position.w * .99999; }`,
       fragmentShader: SKY_FRAG,
     }));
+    this.veil(renderer, clouds);
     this.sky.frustumCulled = false;
-    this.sky.renderOrder = -10;
+    // en dernier parmi les objets pleins : ses nuages ne sont calculés que là où rien ne le cache
+    this.sky.renderOrder = 10;
     scene.add(this.sky, this.hemi, this.sun, this.sun.target);
+  }
+
+  /** Calcule le voile de nuages ; à refaire si la carte graphique a tout oublié. */
+  veil(renderer: WebGLRenderer, clouds: number) {
+    (this.sky.material as ShaderMaterial).uniforms.uVeil.value = bake(renderer, clouds, clouds / 2, CLOUD_VERT, CLOUD_FRAG, {}, { shape: this.sky.geometry }).texture;
   }
 
   set(m: Mood) {

@@ -94,10 +94,12 @@ export function plantForest(course: Course, count: number): TreeSpot[] {
   return spots;
 }
 
-interface Lot { z: number; near: Mesh[]; far: Mesh[]; cast: Mesh[]; back: Mesh[] }
+interface Lot { z: number; near: Mesh[]; far: Mesh[]; cast: Mesh[]; back: Mesh[]; dim: Mesh[] }
 const LOT = 64;
 /** Snowpark : au-delà, l'ombre d'un sapin (deux fois sa hauteur) n'atteint plus la piste, et la lisière le cache à moitié. */
 const EDGE = 36;
+/** Snowpark : plus loin que ça, toute la forêt d'un morceau tient en une seule forme légère. */
+const DIM = 100;
 
 export class Forest {
   readonly group = new Group();
@@ -136,11 +138,13 @@ export class Forest {
       return o;
     };
     for (const [k, all] of byLot) {
-      const lot: Lot = { z: -(k + 0.5) * LOT, near: [], far: [], cast: [], back: [] }, list = frost ? all.filter((t) => t.deep < EDGE) : all;
+      const lot: Lot = { z: -(k + 0.5) * LOT, near: [], far: [], cast: [], back: [], dim: [] }, list = frost ? all.filter((t) => t.deep < EDGE) : all;
       if (frost) {
         // l'arrière-plan : une seule forme simple, ni détail, ni reflet, ni ombre mobile
         const deep = all.filter((t) => t.deep >= EDGE);
         if (deep.length) { lot.back.push(fill(new InstancedMesh(far[0], mat, deep.length), deep)); lot.cast.push(cutout(frost.cast[0], deep, false)); }
+        const firs = all.filter((t) => t.kind < 3);
+        if (firs.length) lot.dim.push(fill(new InstancedMesh(frost.dim, mat, firs.length), firs));
         for (const [g, l] of [[frost.cast[0], list.filter((t) => t.kind < 3)], [frost.cast[1], list.filter((t) => t.kind === 3)]] as const) if (l.length) lot.cast.push(cutout(g, l, true));
       }
       near.forEach((g, kind) => {
@@ -153,6 +157,7 @@ export class Forest {
         const l = far.length > 1 ? list.filter((t) => t.kind === kind) : list;
         if (!l.length) return;
         const o = reflects(fill(new InstancedMesh(g, mat, l.length), l));
+        o.userData.bare = kind === 3;
         // l'ombre d'un arbre givré vient toujours de sa forme simple : à cette finesse, la différence ne se voit pas
         lot.far.push(frost ? o : castsNear(castsShade(o)));
       });
@@ -164,20 +169,22 @@ export class Forest {
 
   /** Pendant le calcul des ombres fixes, tous les arbres simplifiés doivent être là. */
   showAllFar() {
-    for (const l of this.lots) { for (const f of [...l.far, ...l.back, ...l.cast]) f.visible = true; for (const n of l.near) n.visible = false; }
+    for (const l of this.lots) { for (const f of [...l.far, ...l.back, ...l.cast]) f.visible = true; for (const n of [...l.near, ...l.dim]) n.visible = false; }
   }
 
-  update(camZ: number) {
+  /** @param close part de la distance de détail à garder : 0 = tous les arbres en forme simple */
+  update(camZ: number, close = 1) {
     for (const l of this.lots) {
-      const d = Math.abs(l.z - camZ) - LOT / 2, close = d < this.nearRange, behind = l.z - camZ > LOT;
+      const d = Math.abs(l.z - camZ) - LOT / 2, near = close > 0 && d < this.nearRange * close, behind = l.z - camZ > LOT, dim = l.dim.length > 0 && d > DIM;
       for (const f of l.far) {
-        f.visible = !behind;
+        f.visible = !behind && (!dim || f.userData.bare);
         // de près, l'arbre simplifié ne sert plus que dans les reflets
-        for (const k of l.cast.length ? [0] : [0, CAST_LAYER]) if (close) f.layers.disable(k); else f.layers.enable(k);
+        for (const k of l.cast.length ? [0] : [0, CAST_LAYER]) if (near) f.layers.disable(k); else f.layers.enable(k);
       }
-      for (const n of l.near) n.visible = close && !behind;
+      for (const n of l.near) n.visible = near && !behind;
       for (const c of l.cast) c.visible = !behind && d < 160;
-      for (const b of l.back) b.visible = !behind;
+      for (const b of l.back) b.visible = !behind && !dim;
+      for (const b of l.dim) b.visible = !behind && dim;
       // dans un reflet grand comme une main, la forêt lointaine ne se voit pas
       if (l.cast.length) for (const f of l.far) if (d < 45) reflects(f); else f.layers.disable(MIRROR_LAYER);
     }

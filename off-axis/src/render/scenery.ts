@@ -1,6 +1,7 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, type Object3D,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DataTexture, DataUtils, DoubleSide, Group, HalfFloatType, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshStandardMaterial, RedFormat, RepeatWrapping, type Object3D, type PerspectiveCamera, type Texture, type WebGLRenderer, type WebGLRenderTarget,
 } from 'three';
+import { bake } from './bake.ts';
 import type { Course } from '../course/course.ts';
 import { gradNoise, noise2, smooth } from '../course/maths.ts';
 import { weathered, type PatchOptions } from './atmosphere.ts';
@@ -113,27 +114,36 @@ export function buildFinish({ id, baseHeight, centerX, finish, halfWidth, height
 }
 
 /** Grand jour : la roche perce la neige, en bandes et en couloirs, au pixel près. */
-const ROCKY: PatchOptions = {
-  fragPars: /* glsl */ `
+const ROCK_FRAG = /* glsl */ `
+    varying vec2 vUv; uniform sampler2D uTall;
     float mh(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
     float mn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
       return mix(mix(mix(mh(i), mh(i + vec3(1, 0, 0)), f.x), mix(mh(i + vec3(0, 1, 0)), mh(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(mh(i + vec3(0, 0, 1)), mh(i + vec3(1, 0, 1)), f.x), mix(mh(i + vec3(0, 1, 1)), mh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
-    float crag = 0.;`,
+    void main() {
+      float a = vUv.x * 6.2831853, r = 860. * pow(12.5, vUv.y);
+      vec3 q = vec3(sin(a) * r, texture2D(uTall, vUv).r * 1000., -620. - cos(a) * r) * .0062;
+      float c = mn(q * vec3(7., 15., 7.));
+      gl_FragColor = vec4((mn(q) - .5) * .62 / 1.48 + (mn(q * 2.7 + 9.) - .5) * .5 / 1.48 + (c - .5) * .36 / 1.48 + .5, c, 0., 1.);
+    }`;
+const ROCKY = (rock: Texture): PatchOptions => ({
+  uniforms: { uRock: { value: rock } },
+  fragPars: 'uniform sampler2D uRock; float crag = 0.;',
   color: /* glsl */ `
     {
       vec3 wn = normalize(cross(dFdx(vWPos), dFdy(vWPos))); wn *= sign(wn.y);
-      vec3 q = vWPos * .0062;
-      float a = mn(q), b = mn(q * 2.7 + 9.), c = mn(q * vec3(7., 15., 7.));
+      vec2 flat2 = vWPos.xz - vec2(0., -620.), k = vec2(atan(flat2.x, -flat2.y) / 6.2831853, log(length(flat2) / 860.) / log(12.5));
+      vec2 rock = texture2D(uRock, k).rg; float c = rock.y;
       // versants raides : roche ; replats et couloirs : neige
-      crag = smoothstep(.56, .68, (1. - wn.y) * 1.2 + (a - .5) * .62 + (b - .5) * .5 + (c - .5) * .36);
+      crag = smoothstep(.56, .68, (1. - wn.y) * 1.2 + (rock.x - .5) * 1.48);
       vec3 stone = mix(vec3(.028, .03, .042), vec3(.15, .135, .13), c);
       diffuseColor.rgb = mix(vec3(.86, .885, .95), stone, crag);
     }`,
-};
+});
 
 /** Chaînes de montagnes lointaines : un relief polaire dont la brume sépare les plans. */
-export function buildMountains(course: Course) {
-  const RINGS = 92, SECT = 440, cz = -620, base = -640, tall = course.id === 'snowpark' ? 0.74 : 1;
+/** @param coarse version légère, pour les reflets seulement */
+function mountains(course: Course, renderer: WebGLRenderer | null, detail: number, RINGS = 92, SECT = 440) {
+  const cz = -620, base = -640, tall = course.id === 'snowpark' ? 0.74 : 1;
   /** arêtes vives en haut, versants doux en bas ; chaque octave est atténuée dans les creux */
   const ridged = (x: number, y: number) => {
     let v = 0, a = 0.56, w = 1;
@@ -147,6 +157,11 @@ export function buildMountains(course: Course) {
     return v;
   };
   const pos: number[] = [], idx: number[] = [], P: Array<[number, number, number]> = [];
+  // les faces sont rangées par secteur : dessiner une tranche du tampon, c'est dessiner une tranche d'horizon
+  for (let j = 0; j < SECT; j++) for (let i = 0; i < RINGS - 1; i++) {
+    const o = i * SECT + j, n = i * SECT + ((j + 1) % SECT);
+    idx.push(o, n, o + SECT, n, n + SECT, o + SECT);
+  }
   for (let i = 0; i < RINGS; i++) {
     const r = 860 * Math.pow(12.5, i / (RINGS - 1));
     for (let j = 0; j < SECT; j++) {
@@ -159,16 +174,15 @@ export function buildMountains(course: Course) {
       const y = base + lift * 0.35 + peak * lift * 1.75 * tall + behind + 40 * noise2(x * 0.004, z * 0.004);
       P.push([x, y, z]);
       pos.push(x, y, z);
-      if (i < RINGS - 1) {
-        const o = i * SECT + j, n = i * SECT + ((j + 1) % SECT);
-        idx.push(o, n, o + SECT, n, n + SECT, o + SECT);
-      }
     }
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setIndex(idx);
   g.computeVertexNormals();
+  // deux tours à la suite : une tranche à cheval sur le départ reste d'un seul tenant
+  g.setIndex([...idx, ...idx]);
+  g.setDrawRange(0, idx.length);
   // la roche apparaît dans les faces raides, la neige ailleurs
   const nor = g.getAttribute('normal'), col = new Float32Array(P.length * 3), rock = new Color(0.17, 0.17, 0.26), snow = new Color(0.84, 0.87, 0.95), c = new Color();
   P.forEach(([x, , z], i) => {
@@ -177,7 +191,35 @@ export function buildMountains(course: Course) {
     col.set([c.r, c.g, c.b], i * 3);
   });
   g.setAttribute('color', new BufferAttribute(col, 3));
-  const m = new Mesh(g, weathered(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), course.id === 'snowpark' ? ROCKY : {}));
+  let look: PatchOptions = {}, rt: WebGLRenderTarget | null = null;
+  if (renderer && course.id === 'snowpark') {
+    const tall = new DataTexture(Uint16Array.from(P, (p) => DataUtils.toHalfFloat(p[1] / 1000)), SECT, RINGS, RedFormat, HalfFloatType);
+    tall.wrapS = RepeatWrapping; tall.minFilter = tall.magFilter = LinearFilter; tall.needsUpdate = true;
+    rt = bake(renderer, detail, 1024, 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', ROCK_FRAG, { uTall: { value: tall } }, { channels: 2, mips: true });
+    rt.texture.anisotropy = 4;
+    tall.dispose();
+    look = ROCKY(rt.texture);
+  }
+  const m = new Mesh(g, weathered(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), look));
+  if (rt) m.material.addEventListener('dispose', () => rt.dispose());
   m.frustumCulled = false;
-  return reflects(m);
+  m.userData = { sectors: SECT, per: (RINGS - 1) * 6 };
+  return m;
+}
+
+export function buildMountains(course: Course, renderer: WebGLRenderer, detail: number) {
+  const g = new Group(), light = reflects(mountains(course, null, 0, 24, 110));
+  light.layers.disable(0);
+  g.add(mountains(course, renderer, detail), light);
+  return g;
+}
+
+/** Ne dessine que la tranche d'horizon que la caméra regarde. */
+export function aimMountains(g: Group, cam: PerspectiveCamera) {
+  const m = g.children[0] as Mesh, { sectors, per } = m.userData as { sectors: number; per: number }, e = cam.matrixWorld.elements, dx = -e[8], dz = -e[10];
+  // la caméra n'est pas au centre du cirque : la marge couvre cet écart pour la crête la plus proche
+  const off = Math.hypot(e[12], e[14] + 620), half = Math.atan(Math.tan((cam.fov * Math.PI) / 360) * Math.hypot(1, cam.aspect)) + Math.asin(Math.min(1, off / 860)) + 0.06;
+  if (half > Math.PI * 0.95 || Math.hypot(dx, dz) < 0.3) { m.geometry.setDrawRange(0, sectors * per); return; }
+  const a = Math.atan2(dx, -dz) - half, first = ((Math.floor((a / (Math.PI * 2)) * sectors) % sectors) + sectors) % sectors, n = Math.min(sectors, Math.ceil((half / Math.PI) * sectors) + 1);
+  m.geometry.setDrawRange(first * per, n * per);
 }

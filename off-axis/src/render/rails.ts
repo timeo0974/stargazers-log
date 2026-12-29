@@ -5,6 +5,7 @@ import { weathered } from './atmosphere.ts';
 import { castsNear } from './cascades.ts';
 import { reflects } from './mirror.ts';
 import { stripedSteel } from './paint.ts';
+import { merge } from './park.ts';
 import { castsShade } from './shade.ts';
 
 const RED = new Color(0.62, 0.022, 0.02), SILVER = new Color(0.62, 0.63, 0.67);
@@ -72,20 +73,21 @@ export function buildRails(course: Course) {
       const w = r.half, h = r.radius * 2;
       add(sweep(r, [[-w + 0.05, 0], [w - 0.05, 0]]), deck);
       // chants d'acier rouges, puis caisson rayé
-      for (const k of [-1, 1]) add(sweep(r, k < 0 ? [[-w, -0.05], [-w, 0], [-w + 0.05, 0.002], [-w + 0.05, -0.05]] : [[w - 0.05, -0.05], [w - 0.05, 0.002], [w, 0], [w, -0.05]]), edge);
+      add(merge([-1, 1].map((k) => sweep(r, k < 0 ? [[-w, -0.05], [-w, 0], [-w + 0.05, 0.002], [-w + 0.05, -0.05]] : [[w - 0.05, -0.05], [w - 0.05, 0.002], [w, 0], [w, -0.05]]))), edge);
       add(sweep(r, [[-w + 0.02, -0.05], [-w + 0.02, -h], [w - 0.02, -h], [w - 0.02, -0.05]].reverse() as Array<[number, number]>), wrap);
     }
     // pieds : un tous les trois mètres environ, seulement là où le rail est décollé de la neige
+    const feet: BufferGeometry[] = [];
     const p = new Vector3(), n = Math.max(2, Math.round(r.length / 3.2)), low = r.kind === 'tube' ? r.radius * 1.9 : r.radius * 1.8;
     for (let i = 0; i < n; i++) {
       r.at(((i + 0.5) / n) * r.length, p);
       for (const x of r.half > 0.4 ? [-r.half * 0.7, r.half * 0.7] : [0]) {
         const y = course.height(p.x + x, p.z), top = p.y - low, len = top - y;
         if (len < 0.06) continue;
-        add(new CylinderGeometry(0.045, 0.045, len + 0.4, 8).translate(p.x + x, top - (len + 0.4) / 2 + 0.03, p.z), iron);
-        add(new BoxGeometry(0.34, 0.03, 0.34).translate(p.x + x, y + 0.02, p.z), iron);
+        feet.push(new CylinderGeometry(0.045, 0.045, len + 0.4, 8).translate(p.x + x, top - (len + 0.4) / 2 + 0.03, p.z), new BoxGeometry(0.34, 0.03, 0.34).translate(p.x + x, y + 0.02, p.z));
       }
     }
+    if (feet.length) add(merge(feet), iron);
   }
   return g;
 }
