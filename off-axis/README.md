@@ -1,9 +1,12 @@
 # OFF AXIS
 
 Jeu de ski freestyle 3D pour PC et téléphone, en un seul fichier : **`OFF-AXIS.html`**. Il marche hors ligne.
-Une piste, trois énormes kickers, lever de soleil.
+Deux pistes, à choisir dans le menu :
 
-**État : phase 2 sur 6** (sauts, rotations, réceptions). Pas encore de grabs, de noms de figures, de score ni de son.
+- **Big Air** : 1,1 km au lever du soleil, trois énormes kickers.
+- **Snowpark** : 700 m en plein jour, rails, tube, box et petits kickers, sur deux lignes côte à côte (facile à droite, difficile à gauche).
+
+**État : phase 2 sur 6 validée, Snowpark en attente d'avis.** Pas encore de grabs, de noms de figures, de score ni de son.
 
 ## Jouer
 
@@ -18,12 +21,18 @@ Une piste, trois énormes kickers, lever de soleil.
 | Cork / bio | A ou D + S / A ou D + W | diagonale bas / haut |
 | Flatspin / sideflip | A ou D + flèche ← → / flèche seule | pas encore |
 | Demi-vitesse | flèche bas | pas encore |
+| **Rails** : arriver en travers | A / D, tenu avant le rail | pouce sur le côté, avant le rail |
+| Garder l'équilibre | A / D, un coup bref | pouce, un coup bref |
+| Tourner les skis, passer en switch | A / D tenu | pouce tenu sur le côté |
+| Sortir en sautant | Espace, puis relâcher | bouton POP, pareil |
 | Recommencer | R | toucher l'écran à l'arrivée, ou menu pause |
 | Pause | Échap | bouton en haut à droite |
 
 Ajouter `?debug` (ou `#debug` dans l’app Claude) à l’adresse affiche vitesse, axe et inclinaison, phi, psi, degrés, passages tête en bas, pop, angles et résultat de la réception, images par seconde. `?aide=0` coupe l'aide à la réception (réglage aussi dans le menu).
 
 ## Ce qui est réglé, et vérifié par les tests
+
+### Big Air
 
 Kickers, sans aucune touche en l'air (toutes les réceptions sont parfaites) :
 
@@ -39,9 +48,24 @@ Temps en l'air, distance, choc, écart entre trajectoire et pente. Dénivelé 35
 Rotations : vrille de 292°/s (321 avec un pop parfait), bascule de 240°/s. En tenant D tout le vol sans pop, on tourne de 1068 à 1385° : le 1440 demande un pop parfait.
 Réceptions : parfaite sous 17°, correcte jusqu'à 50°, chute au-delà ou corps penché de plus de 55°. À 180°, c'est un switch, aussi valable.
 
+### Snowpark
+
+| | Durée | Vitesse la plus basse / médiane / la plus haute | Chutes |
+|---|---|---|---|
+| Ligne facile, sans W | 57,8 s | 36 / 48 / 67 km/h | 0 |
+| Ligne facile, W | 50,8 s | 41 / 58 / 76 km/h | 0 |
+| Ligne difficile, sans W | 61,7 s | 29 / 46 / 65 km/h | 0 |
+| Ligne difficile, W | 52,9 s | 38 / 56 / 75 km/h | 0 |
+
+Rails : accroche seulement par le dessus et à 35 cm de l'axe au plus ; décalé de 60 cm ou trop bas, il n'y a pas d'accroche. En slide, les skis restent à moins de 1 cm du tube. Même résultat à 30, 60 et 144 images par seconde.
+
 ## Comment c'est fait
 
-- `src/course/course.ts` : la fonction `height(x, z)`. Maillage, physique, traces, arbres et caméra passent tous par elle.
+- `src/course/` : une description par piste (`big-air.ts`, `snowpark.ts`), avec sa fonction hauteur, ses kickers et ses rails. `rail.ts` : un rail est une courbe 3D avec un rayon.
+- `src/physics/ride.ts` : la glisse sur un rail, l'équilibre et l'angle des skis.
+- `src/render/world.ts` : tout ce qui se voit d'une piste ; libéré quand on change de piste.
+
+- `src/course/course.ts` : ce qu'une piste doit fournir, dont `height(x, z)`. Maillage, physique, traces, arbres et caméra passent tous par elle.
 - `src/physics/skier.ts` : pas fixe à 120 Hz. Le virage vient de l'inclinaison du corps ; le décollage garde la vitesse du dernier pas sur la face, sans rien ajouter d'autre que le pop.
 - `src/physics/air.ts` : rotation en l'air par quaternions, un axe fixe dans le monde (phi) et l'axe tête-pieds (psi). Les degrés sont intégrés, jamais lus dans des angles d'Euler.
 - `src/physics/constants.ts` : tous les réglages de sensation.
@@ -61,6 +85,11 @@ node tools/closeup.mjs dossier                # gros plans du skieur
 node tools/figures.mjs dossier paysage        # spin 720, cork 720, bio 720 et backflip en huit images (ou portrait)
 node tools/receptions.mjs dossier             # chute et réception en switch
 node tools/live.mjs                           # temps réel : clavier, pause, doigt (ou « clavier », « doigt »)
+node tools/parc-live.mjs                      # Snowpark au doigt, puis changement de piste (ou « doigt », « pistes »)
+node tools/passage.mjs dossier facile2 KeyA 12 4x3        # un passage de rail en douze images
+node tools/run-parc.mjs dossier facile 40 640x480         # un run complet du Snowpark
+node tools/parc.ts                            # durée et vitesses des deux lignes, avec et sans W
+node tools/mesure.ts | cmp - tests/big-air.json           # Big Air n'a pas bougé
 ```
 
 Les outils de capture lisent `dist/` : lancer `npm run build` avant.
@@ -68,11 +97,18 @@ Les outils de capture lisent `dist/` : lancer `npm run build` avant.
 ## Phases
 
 1. Terrain, glisse, caméra : validée
-2. **Kickers, rotations, réceptions** : en attente d'avis
+2. Kickers, rotations, réceptions : validée. **Snowpark** (deuxième piste, rails) : en attente d'avis
 3. Skieur complet, animations, grabs
 4. Figures, score, HUD
 5. Lumière, neige, décor, particules, son
-6. Rails, mobile, menus, optimisation
+6. Mobile, menus, optimisation
+
+### Restes connus du Snowpark
+
+- Pointe à 75-76 km/h après le kicker final avec W, au-dessus des 65 km/h visés.
+- Les kickers donnent 0,9 à 1,8 s en l'air sans pop : un 180 ou un 360, pas de cork 720.
+- Neige moins granuleuse que la référence, sapins un peu réguliers, textures peintes par le code et non photographiées.
+- En rendu logiciel, une image coûte environ un quart de plus que sur Big Air.
 
 ### Restes connus de la phase 2
 

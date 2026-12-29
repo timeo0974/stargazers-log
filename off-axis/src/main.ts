@@ -214,8 +214,9 @@ async function load(course: Course) {
   const aniso = Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy()), shade = Math.min(Number(params.get('ombres')) || Q.shade, renderer.capabilities.maxTextureSize);
   world = await World.build(renderer, scene, sky, course, { trees: Q.trees, near: Q.near, shade, aniso }, breath);
   spray.uniforms.uLit.value.copy(sky.mood.lightColor).multiplyScalar(1.25).lerp(sky.mood.fogWarm, 0.4);
-  if (course === SNOWPARK) spray.uniforms.uLit.value.setRGB(0.86, 0.885, 0.98);
   spray.uniforms.uDark.value.copy(sky.mood.skyLight).multiplyScalar(0.62);
+  // en plein jour, la poudreuse doit être un peu plus claire que la neige du sol, avec la même pointe de mauve
+  if (course === SNOWPARK) { spray.uniforms.uLit.value.setRGB(1.5, 1.44, 1.56); spray.uniforms.uDark.value.setRGB(0.66, 0.64, 0.8); }
   restart(false);
   show('menu');
   for (const b of [go, ...picks]) b.disabled = false;

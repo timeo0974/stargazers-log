@@ -62,7 +62,8 @@ function fir(tiers: number, sides: number, seed: number) {
   return g;
 }
 
-export interface TreeSpot { x: number; y: number; z: number; h: number; w: number; a: number; kind: number }
+/** @property deep distance au bord de la piste, en mètres */
+export interface TreeSpot { x: number; y: number; z: number; h: number; w: number; a: number; kind: number; deep: number }
 
 /** Forêt déterministe : dense en haut, plus ouverte autour des kickers, jamais dans les filets. */
 export function plantForest(course: Course, count: number): TreeSpot[] {
@@ -88,13 +89,15 @@ export function plantForest(course: Course, count: number): TreeSpot[] {
     const kind = Math.floor(r() * 2.999), w = h * (0.88 + 0.36 * r()), a = r() * 6.28;
     // un arbre nu sur neuf, plus petit
     const bare = park && r() < 0.11;
-    spots.push({ x, y: height(x, -s) - 0.25, z: -s, h: bare ? h * 0.72 : h, w: bare ? h * 0.8 : park ? w * 1.12 : w, a, kind: bare ? 3 : kind });
+    spots.push({ x, y: height(x, -s) - 0.25, z: -s, h: bare ? h * 0.72 : h, w: bare ? h * 0.8 : park ? w * 1.12 : w, a, kind: bare ? 3 : kind, deep: o });
   }
   return spots;
 }
 
-interface Lot { z: number; near: Mesh[]; far: Mesh[]; cast: Mesh[] }
+interface Lot { z: number; near: Mesh[]; far: Mesh[]; cast: Mesh[]; back: Mesh[] }
 const LOT = 64;
+/** Snowpark : au-delà, l'ombre d'un sapin (deux fois sa hauteur) n'atteint plus la piste, et la lisière le cache à moitié. */
+const EDGE = 36;
 
 export class Forest {
   readonly group = new Group();
@@ -127,15 +130,19 @@ export class Forest {
       return mesh;
     };
     /** la même forme, vue seulement par le soleil : son ombre suit la découpe des rameaux */
-    const cutout = (of: InstancedMesh) => {
-      const o = new InstancedMesh(of.geometry, frost!.shade, of.count);
-      o.instanceMatrix = of.instanceMatrix; o.boundingSphere = of.boundingSphere; o.matrixAutoUpdate = false;
-      o.layers.set(CAST_LAYER); o.layers.enable(SHADE_LAYER);
-      this.group.add(o);
+    const cutout = (g: BufferGeometry, l: TreeSpot[], edge: boolean) => {
+      const o = fill(new InstancedMesh(g, frost!.shade, l.length), l);
+      o.layers.set(SHADE_LAYER); if (edge) o.layers.enable(CAST_LAYER);
       return o;
     };
-    for (const [k, list] of byLot) {
-      const lot: Lot = { z: -(k + 0.5) * LOT, near: [], far: [], cast: [] };
+    for (const [k, all] of byLot) {
+      const lot: Lot = { z: -(k + 0.5) * LOT, near: [], far: [], cast: [], back: [] }, list = frost ? all.filter((t) => t.deep < EDGE) : all;
+      if (frost) {
+        // l'arrière-plan : une seule forme simple, ni détail, ni reflet, ni ombre mobile
+        const deep = all.filter((t) => t.deep >= EDGE);
+        if (deep.length) { lot.back.push(fill(new InstancedMesh(far[0], mat, deep.length), deep)); lot.cast.push(cutout(frost.cast[0], deep, false)); }
+        for (const [g, l] of [[frost.cast[0], list.filter((t) => t.kind < 3)], [frost.cast[1], list.filter((t) => t.kind === 3)]] as const) if (l.length) lot.cast.push(cutout(g, l, true));
+      }
       near.forEach((g, kind) => {
         const l = list.filter((t) => t.kind === kind);
         if (!l.length) return;
@@ -146,9 +153,8 @@ export class Forest {
         const l = far.length > 1 ? list.filter((t) => t.kind === kind) : list;
         if (!l.length) return;
         const o = reflects(fill(new InstancedMesh(g, mat, l.length), l));
-        lot.far.push(frost ? o : castsNear(castsShade(o)));
         // l'ombre d'un arbre givré vient toujours de sa forme simple : à cette finesse, la différence ne se voit pas
-        if (frost) lot.cast.push(cutout(o));
+        lot.far.push(frost ? o : castsNear(castsShade(o)));
       });
       this.lots.push(lot);
     }
@@ -158,7 +164,7 @@ export class Forest {
 
   /** Pendant le calcul des ombres fixes, tous les arbres simplifiés doivent être là. */
   showAllFar() {
-    for (const l of this.lots) { for (const f of [...l.far, ...l.cast]) f.visible = true; for (const n of l.near) n.visible = false; }
+    for (const l of this.lots) { for (const f of [...l.far, ...l.back, ...l.cast]) f.visible = true; for (const n of l.near) n.visible = false; }
   }
 
   update(camZ: number) {
@@ -170,9 +176,10 @@ export class Forest {
         for (const k of l.cast.length ? [0] : [0, CAST_LAYER]) if (close) f.layers.disable(k); else f.layers.enable(k);
       }
       for (const n of l.near) n.visible = close && !behind;
-      for (const c of l.cast) c.visible = !behind;
+      for (const c of l.cast) c.visible = !behind && d < 160;
+      for (const b of l.back) b.visible = !behind;
       // dans un reflet grand comme une main, la forêt lointaine ne se voit pas
-      if (l.cast.length) for (const f of l.far) if (d < 80) reflects(f); else f.layers.disable(MIRROR_LAYER);
+      if (l.cast.length) for (const f of l.far) if (d < 45) reflects(f); else f.layers.disable(MIRROR_LAYER);
     }
   }
 }

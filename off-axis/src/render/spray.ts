@@ -106,9 +106,10 @@ export class Spray {
       // neige molle : un nuage à hauteur de corps, qui avance avec le skieur puis reste derrière lui et retombe
       const hit = clamp((k.lastJump?.impact ?? 0) / 6.5, 0.3, 1.15), n = Math.min(this.max * 0.36, 250) * hit;
       for (let i = 0; i < n; i++) {
-        const a = r() * 6.283, d = Math.sqrt(r()) * 0.75, high = r(), keep = 0.8 + r() * 0.2;
+        // en dôme : large au ras du sol, étroit en haut, avec des bouffées qui partent plus loin que les autres
+        const a = r() * 6.283, high = r() ** 1.15, girth = Math.sqrt(1 - 0.88 * high * high) * (0.35 + 1.0 * r() ** 0.8), d = girth * 0.62, keep = 0.8 + r() * 0.2;
         const x = k.pos.x + Math.cos(a) * d, z = k.pos.z + Math.sin(a) * d + 0.25;
-        this.emit(x, height(x, z) + 0.12 + high * 0.95 * hit, z, k.vel.x * keep + Math.cos(a) * 1.7 * hit, k.vel.y * 0.6 + (0.8 + 3.6 * high) * hit, k.vel.z * keep + Math.sin(a) * 1.5 * hit, 0.26 + r() * r() * 0.62, 0.22 + r() * 0.36, 0.9);
+        this.emit(x, height(x, z) + 0.12 + high * 0.95 * hit, z, k.vel.x * keep + Math.cos(a) * 2.5 * girth * hit, k.vel.y * 0.6 + (0.5 + 4.1 * high) * hit, k.vel.z * keep + Math.sin(a) * 2 * girth * hit, 0.26 + r() * r() * 0.62, 0.22 + r() * 0.36, 0.9);
       }
     }
     if (k.landings !== this.seen) {

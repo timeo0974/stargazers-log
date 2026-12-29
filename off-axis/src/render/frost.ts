@@ -135,11 +135,11 @@ function bough(s: Shape, root: Vector3, yaw: number, len: number, wide: number, 
   }
 }
 
-/** Sapin givré de hauteur 1. `far` : la même silhouette en cinq fois moins de triangles. */
-function spruce(seed: number, slim: number, far = false) {
-  const r = rng(seed), s = new Shape(), tiers = far ? 6 : 13, bare = 0.09 + 0.04 * r();
+/** Sapin givré de hauteur 1. `far` : la même silhouette en trois fois moins de triangles. */
+function spruce(seed: number, slim: number, far = false, tiers = far ? 10 : 13) {
+  const r = rng(seed), s = new Shape(), bare = 0.09 + 0.04 * r();
   s.limb(new Vector3(0, -0.06, 0), new Vector3(0, 0.24, 0), 0.016, 0.011, far ? 3 : 5);
-  if (!far) s.limb(new Vector3(0, 0.24, 0), new Vector3(0, 0.98, 0), 0.009, 0.0015, 3, 0.12);
+  s.limb(new Vector3(0, 0.24, 0), new Vector3(0, 0.98, 0), far ? 0.011 : 0.009, far ? 0.003 : 0.0015, 3, 0.12);
   for (let i = 0; i < tiers; i++) {
     const f = (i + 0.2) / tiers, y = bare + (0.985 - bare) * Math.pow(f, 0.93), n = far ? (f > 0.75 ? 4 : 5) : f > 0.75 ? 5 : f > 0.45 ? 6 : 7, turn = r() * 6.28;
     // le bas est souvent plus court : la neige du sol l'étouffe
@@ -202,6 +202,6 @@ export function frostedKinds(aniso: number) {
   // les ombres suivent la découpe des rameaux
   const shade = new MeshDepthMaterial({ map, alphaTest: 0.42, side: DoubleSide, depthPacking: RGBADepthPacking });
   shade.allowOverride = false;
-  return { near: [spruce(11, 1), spruce(23, 0.8), spruce(37, 1.12), bareTree(5)], far: [spruce(11, 1, true), spruce(23, 0.8, true), spruce(37, 1.12, true), bareTree(5, true)], mat, shade, map };
+  return { near: [spruce(11, 1), spruce(23, 0.8), spruce(37, 1.12), bareTree(5)], far: [spruce(11, 1, true), spruce(23, 0.8, true), spruce(37, 1.12, true), bareTree(5, true)], cast: [spruce(11, 1.05, true, 6), bareTree(5, true)], mat, shade, map };
 }
 
