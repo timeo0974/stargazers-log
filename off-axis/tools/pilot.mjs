@@ -1,6 +1,8 @@
 /** Lance le vrai jeu dans Chromium et le pilote avec de vraies touches de clavier. */
 import { createRequire } from 'node:module';
 import { preview } from 'vite';
+import { KICKERS } from '../src/course/course.ts';
+export const LIPS = KICKERS.map((k) => k.lip);
 const { chromium } = createRequire('/')('playwright');
 
 export async function serve() {
@@ -36,7 +38,7 @@ export function driver(page, { tuck = true } = {}) {
       const e = want - dir - st.lean * 0.12;
       await set('KeyD', e > 0.035 && st.kmh > 8);
       await set('KeyA', e < -0.035 && st.kmh > 8);
-      const near = [320, 539, 758].some((l) => st.s > l - 75 && st.s < l + 2);
+      const near = LIPS.some((l) => st.s > l - 75 && st.s < l + 2);
       await set('KeyW', tuck && !near && st.grounded);
     },
     async release() { for (const c of [...held]) await set(c, false); },

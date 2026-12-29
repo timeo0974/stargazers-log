@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Mesh, MeshStandardMaterial, Vector3 } from 'three';
 import { height, normalAt } from '../course/course.ts';
 import { clamp } from '../course/maths.ts';
+import { FALL } from '../physics/constants.ts';
 import type { SkierSim } from '../physics/skier.ts';
 import { weathered } from './atmosphere.ts';
 
@@ -62,9 +63,11 @@ export class Tracks {
     if (k.speed < 0.4 || this.n >= MAX) return;
     if (this.joined && this.last.distanceToSquared(k.pos) < STEP * STEP) return;
     const course = Math.atan2(k.vel.x, -k.vel.z), rx = Math.cos(course), rz = Math.sin(course), { nn } = this;
-    const slide = Math.abs(Math.sin(k.slip)), edge = Math.abs(k.lean), base = this.n * 4;
+    // à terre, c'est le corps couché qui creuse : deux larges sillons qui se touchent
+    const down = k.fall >= 0 && k.fall < FALL.slide;
+    const slide = down ? 0.8 : Math.abs(Math.sin(k.slip)), edge = Math.abs(k.lean), base = this.n * 4;
     for (let s = 0; s < 2; s++) {
-      const side = s ? 1 : -1, off = side * (0.2 * Math.cos(k.slip) + 0.02);
+      const side = s ? 1 : -1, off = side * (down ? 0.45 : 0.2 * Math.cos(k.slip) + 0.02);
       // le ski extérieur porte le virage : sa trace est plus profonde
       const outer = side * k.lean < 0 ? 1 : 0.75;
       const width = 0.075 + 0.02 * edge + 0.75 * slide, bite = clamp((0.62 + edge * 0.5 + slide * 0.3) * outer, 0, 1);

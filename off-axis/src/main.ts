@@ -37,13 +37,21 @@ if (matchMedia('(prefers-reduced-motion: reduce)').matches) chase.shake = 0;
 renderer.toneMappingExposure = DAWN.exposure;
 
 const sim = new SkierSim(), prev = new Snapshot().take(sim), curr = new Snapshot().take(sim), view = new Snapshot().take(sim);
-const input = new Input($('vue'), $('stick')), idle = noControls();
+const input = new Input($('vue'), $('stick'), $('pop')), idle = noControls();
 const skier = new SkierModel(OUTFITS[0]), tracks = new Tracks(), spray = new Spray(Q.spray), flakes = new Flakes(touch ? 380 : 700);
 let forest: Forest;
 
 type Mode = 'menu' | 'run' | 'pause';
 let mode: Mode = 'menu', noteUntil = 0, seenLandings = 0, frames = 0, fps = 0, fpsAt = 0;
 let sticky = false;
+
+/** Aide à la réception : réglage gardé d'une visite à l'autre, `?aide=0` pour la couper d'office. */
+const store = { get: () => { try { return localStorage.getItem('offaxis.aide'); } catch { return null; } }, set: (v: string) => { try { localStorage.setItem('offaxis.aide', v); } catch { /* navigation privée */ } } };
+function setAssist(on: boolean) {
+  sim.assist = on;
+  $('aider').setAttribute('aria-checked', String(on));
+  $('aider').textContent = `Aide à la réception : ${on ? 'oui' : 'non'}`;
+}
 
 function note(text: string, seconds = 2.2) {
   $('note').textContent = text;
@@ -66,16 +74,16 @@ function show(m: Mode) {
   mode = m;
   $('menu').hidden = m === 'run';
   $('hud').hidden = m === 'menu';
-  $('pause').hidden = m !== 'run' || !touch;
+  $('pause').hidden = $('pop').hidden = m !== 'run' || !touch;
   $('re').hidden = m !== 'pause';
   $('go').textContent = m === 'pause' ? 'Reprendre' : 'Descendre';
-  $('sous').textContent = m === 'pause' ? 'Pause' : 'Phase 1 : glisse, terrain et caméra';
+  $('sous').textContent = m === 'pause' ? 'Pause' : 'Phase 2 : sauts et rotations';
 }
 
-function tick() {
+function tick(at: number) {
   if (mode !== 'run') return;
   prev.copy(curr);
-  const c = input.sample(DT);
+  const c = input.sample(DT, at);
   sim.step(mode === 'run' ? c : idle);
   tracks.step(sim);
   spray.step(sim, DT);
@@ -113,14 +121,19 @@ function draw(dt: number, alpha: number) {
   const now = performance.now();
   if (now - fpsAt > 500) { fps = (frames * 1000) / (now - fpsAt); frames = 0; fpsAt = now; }
   if (debug) {
-    const j = sim.lastJump, d = (v: number) => deg(v).toFixed(0).padStart(4) + '°';
+    const j = sim.lastJump, d = (v: number) => deg(v).toFixed(0).padStart(4) + '°', k = sim.rot, up = !sim.grounded;
+    // au sol, on garde affichés les chiffres du dernier saut
+    const x = up ? { axis: k.axis, tilt: k.tilt, phi: k.phiDone + k.phi, psi: k.psi, total: k.total, inv: k.inverted } : { axis: j?.axis ?? 'aucun', tilt: j?.axisTilt ?? 0, phi: j?.phi ?? 0, psi: j?.psi ?? 0, total: j?.total ?? 0, inv: j?.inverted ?? 0 };
+    const p = up || sim.pop.kind !== 'aucun' ? sim.pop : j?.pop ?? sim.pop;
     $('debug').textContent = [
-      `vitesse        ${(sim.speed * 3.6).toFixed(1)} km/h   max ${(sim.maxSpeed * 3.6).toFixed(0)}`,
-      `en l'air       ${sim.grounded ? 'non' : sim.airTime.toFixed(2) + ' s'}`,
-      `axe rotation   aucun (phase 2)`,
-      `réception      ${j ? `skis/trajectoire ${d(j.slip)}  trajectoire/pente ${d(j.slopeAngle)}  choc ${j.impact.toFixed(1)} m/s` : 'aucune'}`,
+      `vitesse        ${(sim.speed * 3.6).toFixed(1)} km/h   max ${(sim.maxSpeed * 3.6).toFixed(0)}${sim.switch ? '   SWITCH' : ''}${sim.fall >= 0 ? '   CHUTE' : ''}`,
+      `en l'air       ${up ? `${sim.airTime.toFixed(2)} s   réception dans ${sim.ttl.toFixed(2)} s` : 'non'}`,
+      `axe            ${x.axis}   incliné de ${d(x.tilt)}`,
+      `phi ${d(x.phi)}   psi ${d(x.psi)}   total ${d(x.total)}   tête en bas ${x.inv}`,
+      `pop            charge ${(sim.charge * 100).toFixed(0).padStart(3)} %   ${p.kind}${p.timing >= 0 ? `, ${(p.timing * 1000).toFixed(0)} ms avant le lip` : ''}${p.strength ? `, force ${(p.strength * 100).toFixed(0)} %` : ''}`,
+      `réception      ${j ? `${j.result}${j.switched ? ' en switch' : ''}   skis ${d(j.off)}  corps ${d(j.tilt)}  pente ${d(j.slopeAngle)}  choc ${j.impact.toFixed(1)} m/s` : 'aucune'}`,
       `dernier saut   ${j ? `${j.airTime.toFixed(2)} s  ${j.distance.toFixed(0)} m  +${j.apex.toFixed(1)} m  lip ${(j.takeoffSpeed * 3.6).toFixed(0)} km/h` : 'aucun'}`,
-      `inclinaison   ${d(sim.lean)}   dérapage ${d(sim.slip)}   appui ${sim.load.toFixed(2)} g`,
+      `inclinaison   ${d(sim.lean)}   dérapage ${d(sim.slip)}   appui ${sim.load.toFixed(2)} g   aide ${sim.assist ? 'oui' : 'non'}`,
       `s ${sim.s.toFixed(1)} m   t ${sim.time.toFixed(1)} s   champ ${chase.verticalFov.toFixed(0)}°   ${fps.toFixed(0)} i/s`,
       `appels ${renderer.info.render.calls}   triangles ${(renderer.info.render.triangles / 1000).toFixed(0)}k`,
     ].join('\n');
@@ -164,6 +177,8 @@ const press = () => {
   if ($<HTMLButtonElement>('go').disabled) return;
   if (mode === 'pause') show('run');
   else restart();
+  // l'appui qui ferme le menu n'est pas un pop
+  input.forget('Space');
 };
 /**
  * Un second doigt posé pendant que le pouce tient le joystick ne produit jamais de `click` :
@@ -176,6 +191,7 @@ function onPress(id: string, type: 'pointerdown' | 'pointerup', act: () => void)
 }
 onPress('go', 'pointerup', press);
 onPress('re', 'pointerup', () => restart());
+onPress('aider', 'pointerup', () => { setAssist(!sim.assist); store.set(sim.assist ? '1' : '0'); });
 onPress('pause', 'pointerdown', () => show('pause'));
 input.onRestart = () => { if (mode !== 'menu') restart(); };
 input.onPause = () => { if (mode === 'run') show('pause'); else if (mode === 'pause') show('run'); };
@@ -184,10 +200,18 @@ addEventListener('keydown', (e) => { if (mode === 'menu' && ['KeyW', 'Space', 'E
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'run' && !manual) show('pause'); });
 addEventListener('resize', resize);
 
-$('aide').innerHTML = (touch
-  ? [['Pouce gauche', 'tourner'], ['Vers le haut', 'schuss'], ['Vers le bas', 'freiner']]
-  : [['A D', 'carver'], ['W', 'schuss'], ['S', 'freiner'], ['R', 'recommencer'], ['Échap', 'pause']]
-).map(([k, t]) => `<li><kbd>${k}</kbd>${t}</li>`).join('');
+const LINES: Array<[string, Array<[string, string]>]> = touch
+  ? [
+    ['Au sol', [['Pouce gauche', 'tourner'], ['Haut', 'schuss'], ['Bas', 'freiner'], ['POP', 'maintenir, puis relâcher au lip']]],
+    ['En l’air', [['Gauche / droite', 'spin'], ['Haut / bas', 'flip avant / arrière'], ['Diagonale', 'bio ou cork']]],
+  ]
+  : [
+    ['Au sol', [['A D', 'carver'], ['W', 'schuss'], ['S', 'freiner'], ['Espace', 'maintenir, puis relâcher au lip']]],
+    ['En l’air', [['A D', 'spin'], ['W', 'frontflip'], ['S', 'backflip'], ['A D + S', 'cork'], ['A D + W', 'bio'], ['A D + ← →', 'flatspin'], ['← →', 'sideflip'], ['↓', 'demi-vitesse']]],
+    ['Partie', [['R', 'recommencer'], ['Échap', 'pause']]],
+  ];
+$('aide').innerHTML = LINES.map(([title, keys]) => `<div><dt>${title}</dt><dd>${keys.map(([k, x]) => `<span><kbd>${k}</kbd>${x}</span>`).join('')}</dd></div>`).join('');
+setAssist(params.get('aide') !== '0' && store.get() !== '0');
 $('debug').hidden = !debug;
 
 resize();
@@ -224,6 +248,14 @@ window.offaxis = {
   state: () => ({
     mode, s: sim.s, x: sim.pos.x, y: sim.pos.y, z: sim.pos.z, kmh: sim.speed * 3.6, grounded: sim.grounded, air: sim.airTime, lean: sim.lean, slip: sim.slip, yaw: sim.yaw,
     load: sim.load, crouch: sim.crouch, tuck: sim.tuck, landings: sim.landings, jump: sim.lastJump, finished: sim.finished, time: sim.time, max: sim.maxSpeed * 3.6, fps,
+    // phase 2 : rotation en cours (angles en degrés), pop et réception
+    axis: sim.rot.axis, axisTilt: deg(sim.rot.tilt), phi: deg(sim.rot.phiDone + sim.rot.phi), psi: deg(sim.rot.psi), degrees: deg(sim.rot.total), inverted: sim.rot.inverted,
+    phiRate: deg(sim.rot.phiRate), psiRate: deg(sim.rot.psiRate), group: sim.rot.group, ttl: sim.grounded ? 0 : sim.ttl, q: sim.q.toArray(),
+    charge: sim.charge, pop: sim.pop, switch: sim.switch, fallen: sim.fall >= 0, falls: sim.falls, assist: sim.assist,
+    landing: sim.lastJump && {
+      result: sim.lastJump.result, switched: sim.lastJump.switched, skis: deg(sim.lastJump.off), body: deg(sim.lastJump.tilt), slope: deg(sim.lastJump.slopeAngle), impact: sim.lastJump.impact,
+      axis: sim.lastJump.axis, axisTilt: deg(sim.lastJump.axisTilt), phi: deg(sim.lastJump.phi), psi: deg(sim.lastJump.psi), degrees: deg(sim.lastJump.total), inverted: sim.lastJump.inverted, pop: sim.lastJump.pop,
+    },
     vx: sim.vel.x, vz: sim.vel.z, keys: [...input.down], calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
   }),
 };

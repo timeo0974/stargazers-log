@@ -6,7 +6,7 @@ import type { Snapshot } from '../physics/view.ts';
 /** Taille du skieur en position normale de glisse, genoux fléchis, casque compris. */
 const TALL = 1.6;
 /** Part de la hauteur d'écran occupée par le skieur : au sol, puis en l'air. */
-const SIZE_GROUND = 0.25, SIZE_AIR = 0.155;
+const SIZE_GROUND = 0.25, SIZE_AIR = 0.215;
 
 /**
  * Caméra de poursuite. Elle suit la trajectoire, jamais l'orientation du skieur :

@@ -1,5 +1,5 @@
 /** Le jeu en temps réel, sans aucun crochet : vraie boucle, vraies touches, puis vrai doigt sur l'écran. */
-import { driver, open, serve, state } from './pilot.mjs';
+import { driver, LIPS, open, serve, state } from './pilot.mjs';
 const srv = await serve(), only = process.argv[2];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let bad = 0;
@@ -78,6 +78,26 @@ if (only !== 'clavier') {
   check('Recommencer', again.mode === 'run' && again.s < 3, `s=${again.s.toFixed(1)}`);
   await second('#pause'); await page.tap('#go'); await wait(100);
   check('Reprendre', (await state(page)).mode === 'run');
+  // en l'air : POP au pouce droit, figures au joystick ; [décalage du pouce gauche, durée, axe attendu]
+  const [px, py] = await box('#pop'), tricks = { spin: [55, 0, 0.8], backflip: [0, 55, 0.35], frontflip: [0, -55, 0.35], cork: [40, 40, 0.5], bio: [40, -40, 0.5] };
+  const points = (type, list) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: list.map(([x, y, id]) => ({ x, y, id })) });
+  for (const [axis, [dx, dy, hold]] of Object.entries(tricks)) {
+    await second('#pause'); await page.tap('#re'); await go(0.1);
+    let st = await state(page);
+    while (st.s < LIPS[0] - 36) { await go(st.s < LIPS[0] - 70 ? 0.25 : 1 / 60); st = await state(page); }
+    await points('touchStart', [[px, py, 2]]);
+    while ((LIPS[0] - st.s) / Math.max(-st.vz, 1) > 0.08) { await go(1 / 60); st = await state(page); }
+    const charge = st.charge;
+    await points('touchEnd', []);
+    while (st.grounded) { await go(1 / 60); st = await state(page); }
+    const pop = st.pop.kind;
+    await go(0.1);
+    await touch('touchStart', 110, 640); await touch('touchMove', 110 + dx, 640 + dy); await go(hold);
+    await touch('touchEnd');
+    st = await state(page); while (!st.grounded) { await go(0.05); st = await state(page); }
+    const l = st.landing;
+    check(`doigt : POP puis ${axis}`, charge > 0.95 && pop === 'parfait' && l.axis === axis && l.inverted === (axis === 'spin' ? 0 : 1), `charge ${charge.toFixed(2)}, pop ${pop}, ${l.axis} ${l.degrees.toFixed(0)}°, tête en bas ${l.inverted}, ${l.result}`);
+  }
   check('doigt jamais confisqué par le navigateur', !(await page.evaluate(() => window.annule)));
   check('page non défilée', await page.evaluate(() => scrollX === 0 && scrollY === 0 && document.documentElement.scrollWidth <= innerWidth));
   check('console propre (mobile)', errors.length === 0, errors.slice(0, 3).join(' | '));

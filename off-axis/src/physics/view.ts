@@ -1,18 +1,40 @@
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { lerp, wrapAngle } from '../course/maths.ts';
 import type { SkierSim } from './skier.ts';
+
+const NUM = ['lean', 'crouch', 'tuck', 'skid', 'load', 'charge', 'group', 'phiRate', 'psiRate', 'tip'] as const;
+
+const _x = new Vector3();
 
 /** Photo de l'état physique. Le rendu interpole toujours entre les deux dernières. */
 export class Snapshot {
   readonly pos = new Vector3();
   readonly vel = new Vector3();
   readonly normal = new Vector3(0, 1, 0);
+  /** orientation complète du corps, et décalage des pieds par rapport à `pos` */
+  readonly q = new Quaternion();
+  readonly offset = new Vector3();
   yaw = 0; lean = 0; crouch = 0; tuck = 0; skid = 0; slip = 0; load = 1; air = 0;
+  charge = 0; group = 0; phiRate = 0; psiRate = 0;
+  /** bascule ressentie par le corps : positive quand la tête part en arrière (rad/s) */
+  tip = 0;
+  /** temps avant la réception ; 9 au sol */
+  ttl = 9;
+  /** sens de vrille demandé */
+  spin = 0;
+  back = false; flip = false;
+  /** temps depuis le début de la chute, ou -1 */
+  fall = -1;
 
   take(k: SkierSim) {
-    this.pos.copy(k.pos); this.vel.copy(k.vel); this.normal.copy(k.normal);
+    this.pos.copy(k.pos); this.vel.copy(k.vel); this.normal.copy(k.normal); this.q.copy(k.q); this.offset.copy(k.offset);
     this.yaw = k.yaw; this.lean = k.lean; this.crouch = k.crouch; this.tuck = k.tuck;
     this.skid = k.skid; this.slip = k.slip; this.load = k.load; this.air = k.grounded ? 0 : k.airTime;
+    this.charge = k.charge; this.back = k.switch; this.fall = k.fall;
+    const r = k.rot, up = !k.grounded;
+    this.group = up ? r.group : 0; this.phiRate = up ? r.phiRate : 0; this.psiRate = up ? r.psiRate : 0; this.spin = up ? r.want : 0; this.flip = up && r.flipping;
+    this.tip = up ? r.phiRate * _x.set(1, 0, 0).applyQuaternion(k.q).dot(r.dir) : 0;
+    this.ttl = up ? k.ttl : 9;
     return this;
   }
   copy(o: Snapshot) { return this.mix(o, o, 0); }
@@ -20,10 +42,13 @@ export class Snapshot {
     this.pos.lerpVectors(a.pos, b.pos, t);
     this.vel.lerpVectors(a.vel, b.vel, t);
     this.normal.lerpVectors(a.normal, b.normal, t).normalize();
+    this.offset.lerpVectors(a.offset, b.offset, t);
+    this.q.slerpQuaternions(a.q, b.q, t);
     this.yaw = a.yaw + wrapAngle(b.yaw - a.yaw) * t;
     this.slip = a.slip + wrapAngle(b.slip - a.slip) * t;
-    this.lean = lerp(a.lean, b.lean, t); this.crouch = lerp(a.crouch, b.crouch, t); this.tuck = lerp(a.tuck, b.tuck, t);
-    this.skid = lerp(a.skid, b.skid, t); this.load = lerp(a.load, b.load, t); this.air = b.air === 0 ? 0 : lerp(a.air, b.air, t);
+    for (const k of NUM) this[k] = lerp(a[k], b[k], t);
+    this.air = b.air === 0 ? 0 : lerp(a.air, b.air, t);
+    this.ttl = b.ttl; this.spin = b.spin; this.back = b.back; this.flip = b.flip; this.fall = b.fall;
     return this;
   }
 }

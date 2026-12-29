@@ -1,44 +1,53 @@
 import { clamp, damp } from '../course/maths.ts';
-import type { Controls } from '../physics/skier.ts';
+import { noControls, type Controls } from '../physics/skier.ts';
+
+/** Joystick : part de la course à partir de laquelle une direction compte comme une touche, et où elle se relâche. */
+const ON = 0.5, OFF = 0.34;
 
 /**
  * Clavier par position physique (event.code) : W, A, S, D restent au même endroit sur un clavier QWERTZ ou AZERTY.
- * Tactile : un joystick apparaît sous le pouce, dans la moitié gauche.
+ * Tactile : un joystick apparaît sous le pouce, dans la moitié gauche, et un bouton POP à droite.
+ *
+ * Chaque appui est daté. La physique le lit au pas qui correspond à cette heure : le jeu répond pareil à 30 ou 144 images par seconde.
  */
 export class Input {
+  /** touches enfoncées à l'instant */
   readonly down = new Set<string>();
-  readonly controls: Controls = { steer: 0, tuck: 0, brake: 0 };
+  /** touches telles que la physique les voit au pas en cours */
+  private readonly live = new Set<string>();
+  private queue: Array<{ code: string; on: boolean; at: number }> = [];
+  readonly controls: Controls = noControls();
   onRestart = () => {};
   onPause = () => {};
   onAny = () => {};
-  private stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
+  private stick: { id: number; x: number; y: number; dx: number; dy: number; h: number; v: number } | null = null;
   private readonly pad: HTMLElement;
   private readonly knob: HTMLElement;
 
-  constructor(surface: HTMLElement, pad: HTMLElement) {
+  constructor(surface: HTMLElement, pad: HTMLElement, pop: HTMLElement) {
     this.pad = pad;
     this.knob = pad.firstElementChild as HTMLElement;
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
       // un raccourci système peut avaler le relâchement : on repart de zéro
-      if (e.metaKey || e.ctrlKey || e.altKey) { this.down.clear(); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) { this.clear(); return; }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-      this.down.add(e.code);
+      this.set(e.code, true, e.timeStamp);
       if (e.code === 'KeyR') this.onRestart();
       else if (e.code === 'Escape') this.onPause();
       else this.onAny();
     });
     addEventListener('keyup', (e) => {
-      this.down.delete(e.code);
-      if (e.key === 'Meta' || e.key === 'Control' || e.key === 'Alt') this.down.clear();
+      this.set(e.code, false, e.timeStamp);
+      if (e.key === 'Meta' || e.key === 'Control' || e.key === 'Alt') this.clear();
     });
-    addEventListener('blur', () => { this.down.clear(); this.release(); });
+    addEventListener('blur', () => { this.clear(); this.release(); });
     const R = 56;
     surface.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') return;
       this.onAny();
       if (this.stick || e.clientX > innerWidth * 0.62) return;
-      this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
+      this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, h: 0, v: 0 };
       this.pad.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
       this.pad.classList.add('on');
       this.knob.style.transform = '';
@@ -50,26 +59,54 @@ export class Input {
       s.dy = clamp((e.clientY - s.y) / R, -1, 1);
       this.knob.style.transform = `translate(${s.dx * R * 0.7}px, ${s.dy * R * 0.7}px)`;
     });
-    const up = (e: PointerEvent) => { if (this.stick?.id === e.pointerId) this.release(); };
+    // bouton POP : le même geste que la barre d'espace
+    let thumb = -1;
+    pop.addEventListener('pointerdown', (e) => { e.preventDefault(); thumb = e.pointerId; pop.classList.add('on'); this.onAny(); this.set('Space', true, e.timeStamp); });
+    const up = (e: PointerEvent) => {
+      if (this.stick?.id === e.pointerId) this.release();
+      if (thumb === e.pointerId) { thumb = -1; pop.classList.remove('on'); this.set('Space', false, e.timeStamp); }
+    };
     addEventListener('pointerup', up);
     addEventListener('pointercancel', up);
   }
+
+  private set(code: string, on: boolean, at: number) {
+    if (on) this.down.add(code); else this.down.delete(code);
+    this.queue.push({ code, on, at });
+  }
+
+  /** Oublie toutes les touches. */
+  clear() { this.down.clear(); this.live.clear(); this.queue.length = 0; }
+  /** Oublie une touche sans attendre son relâchement (Espace qui vient de fermer le menu, par exemple). */
+  forget(code: string) { this.down.delete(code); this.live.delete(code); this.queue = this.queue.filter((q) => q.code !== code); }
 
   private release() {
     this.stick = null;
     this.pad.classList.remove('on');
   }
 
-  /** Une fois par pas physique. Les touches montent vite mais pas d'un coup : le carving reste rond. */
-  sample(dt: number) {
-    const k = (c: string) => (this.down.has(c) ? 1 : 0), c = this.controls;
+  /** Une fois par pas physique. @param at heure que ce pas représente, en ms */
+  sample(dt: number, at = Infinity) {
+    while (this.queue.length && this.queue[0].at <= at) {
+      const q = this.queue.shift()!;
+      if (q.on) this.live.add(q.code); else this.live.delete(q.code);
+    }
+    const k = (c: string) => (this.live.has(c) ? 1 : 0), c = this.controls, a = c.air;
+    // les touches montent vite mais pas d'un coup : le carving reste rond
     let steer = k('KeyD') - k('KeyA'), tuck = k('KeyW'), brake = k('KeyS'), tau = 0.07;
+    a.spin = steer; a.front = tuck > 0; a.back = brake > 0;
+    a.side = k('ArrowRight') - k('ArrowLeft'); a.slow = k('ArrowDown') > 0;
+    c.jump = k('Space') > 0;
     if (this.stick) {
-      const { dx, dy } = this.stick, dead = 0.14;
+      const s = this.stick, { dx, dy } = s, dead = 0.14;
       steer = Math.sign(dx) * Math.max(0, (Math.abs(dx) - dead) / (1 - dead)) ** 1.35;
       tuck = clamp((-dy - 0.3) / 0.4, 0, 1);
       brake = clamp((dy - 0.35) / 0.45, 0, 1);
       tau = 0.035;
+      // en l'air, le joystick devient quatre touches ; l'hystérésis évite qu'une direction clignote
+      const snap = (v: number, was: number) => (Math.abs(v) > (was && Math.sign(v) === was ? OFF : ON) ? Math.sign(v) : 0);
+      s.h = snap(dx, s.h); s.v = snap(dy, s.v);
+      a.spin = s.h; a.front = s.v < 0; a.back = s.v > 0;
     }
     c.steer = damp(c.steer, steer, tau, dt);
     c.tuck = tuck;

@@ -24,22 +24,24 @@ export interface Kicker {
   table: number;
   /** distance du lip à la cassure de réception */
   knuckle: number;
-  /** longueur de la réception, de la cassure au retour sur la piste nue */
+  /** distance sur laquelle la butte de réception rejoint la piste nue */
   landing: number;
+  /** pente de la piste nue sous la face, puis sous la table, en degrés */
+  approach: number;
+  flat: number;
+  /** pente de la piste nue 9 m, 32 m et `hold` m après la cassure : elle se raidit comme la trajectoire */
+  slopes: readonly [number, number, number];
+  hold: number;
 }
 
-/** Pente de la piste nue sous la face et sous la table, en degrés. */
-const APPROACH = -6;
-const TABLE = -2;
-
-const kicker = (lip: number, over: Partial<Kicker> = {}): Kicker => ({
-  lip, run: 38, lipDeg: 29, half: 10.5, table: 8.4, knuckle: 66, landing: 92, ...over,
-});
-
+/**
+ * Formes trouvées par recherche automatique, avec la vraie physique, pour six façons d'arriver : avec ou sans schuss, ou ralenti par les virages, et chaque fois avec ou sans pop.
+ * Plus on saute loin, plus la neige est raide là où l'on tombe : c'est ce qui garde le choc sous 9 m/s partout.
+ */
 export const KICKERS: readonly Kicker[] = [
-  kicker(320),
-  kicker(539),
-  kicker(758, { half: 11.5, lipDeg: 27, landing: 90 }),
+  { lip: 320, run: 38, lipDeg: 25, half: 10.5, table: 9.4, knuckle: 61.5, landing: 94.8, approach: -6, flat: -2.4, slopes: [-15.7, -31, -41.2], hold: 69.5 },
+  { lip: 532, run: 38, lipDeg: 29.5, half: 10.5, table: 10, knuckle: 75.7, landing: 68.9, approach: -3, flat: 1.5, slopes: [-14, -30.7, -36.4], hold: 62.2 },
+  { lip: 766.3, run: 44, lipDeg: 27, half: 12.5, table: 7.9, knuckle: 80, landing: 110, approach: -6.6, flat: -0.7, slopes: [-25.1, -35.1, -39.9], hold: 47.5 },
 ];
 
 /** Pentes de la piste nue (sans les kickers). C'est ici que se règlent la vitesse et le rythme. */
@@ -48,14 +50,14 @@ function baseKeys(): Array<[number, number]> {
     [S_MIN, -1], [6, -1.5],
     [18, -25.5], [62, -23],
     [104, -16.5], [146, -21.5], [188, -16.5], [250, -22.5],
-    [278, APPROACH],
+    [278, KICKERS[0].approach],
   ];
   KICKERS.forEach((q, i) => {
-    const kn = q.lip + q.knuckle, end = kn + q.landing, next = KICKERS[i + 1];
-    k.push([q.lip - 8, APPROACH], [q.lip + 6, TABLE], [kn - 7, TABLE]);
-    if (next) k.push([kn + 9, -22.5], [end - 8, -22.5], [next.lip - next.run, APPROACH]);
+    const kn = q.lip + q.knuckle, next = KICKERS[i + 1], [a, b, c] = q.slopes;
+    k.push([q.lip - 8, q.approach], [q.lip + 6, q.flat], [kn - 7, q.flat], [kn + 9, a], [kn + 32, b], [kn + q.hold, c]);
+    if (next) k.push([next.lip - next.run, next.approach]);
     // après le dernier saut : le mur, où l'on prend la vitesse de pointe
-    else k.push([kn + 9, -31], [end - 12, -31], [end + 8, -39], [end + 92, -39], [end + 142, -7]);
+    else k.push([kn + q.hold + 20, -34.3], [1012, -34.3], [1057, -7]);
   });
   k.push([FINISH_S + 30, -3], [FINISH_S + 90, 3], [FINISH_S + 150, 14], [S_MAX, 16]);
   return k;
@@ -68,7 +70,7 @@ export const baseHeight = (s: number) => base.y(s) - baseOrigin;
 
 /** Primitive de l'intensité de courbure de la face : entrée progressive, arc, puis 4 derniers mètres droits. */
 function kickerFace(k: Kicker) {
-  const total = Math.tan(rad(k.lipDeg)) - Math.tan(rad(APPROACH));
+  const total = Math.tan(rad(k.lipDeg)) - Math.tan(rad(k.approach));
   const straight = 4, a = k.run - straight, ramp = a * 0.35, out = a * 0.12;
   const curv = (d: number) => {
     if (d <= 0 || d >= a) return 0;

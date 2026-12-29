@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, NormalBlending, Points, ShaderMaterial } from 'three';
 import { height } from '../course/course.ts';
 import { clamp, rng, sat, smooth } from '../course/maths.ts';
+import { FALL } from '../physics/constants.ts';
 import type { SkierSim } from '../physics/skier.ts';
 import { air, AIR_FRAG } from './atmosphere.ts';
 
@@ -67,7 +68,7 @@ export class Spray {
   step(k: SkierSim, dt: number) {
     const r = this.r, speed = k.speed;
     if (k.grounded && speed > 2) {
-      const slide = Math.abs(Math.sin(k.slip)), edge = smooth(0.2, 0.95, Math.abs(k.lean));
+      const down = k.fall >= 0 && k.fall < FALL.slide, slide = down ? 0.55 : Math.abs(Math.sin(k.slip)), edge = smooth(0.2, 0.95, Math.abs(k.lean));
       const force = sat((edge * 0.75 + slide * 1.5) * smooth(4, 26, speed)) * clamp(k.load, 0.3, 2.2);
       this.owed += (force * 420 + smooth(12, 40, speed) * 26) * dt;
       const course = Math.atan2(k.vel.x, -k.vel.z), rx = Math.cos(course), rz = Math.sin(course);
@@ -75,7 +76,8 @@ export class Spray {
       const out = -Math.sign(slide > 0.25 ? -k.slip : k.lean || 1);
       while (this.owed > 1) {
         this.owed--;
-        const along = (r() - 0.65) * 1.5, foot = (r() < 0.65 ? out : -out) * 0.18, w = force * (0.35 + r() * 0.65);
+        // à terre, la neige gicle sur toute la largeur du corps
+        const along = (r() - 0.65) * 1.5, foot = down ? (r() - 0.5) * 1.7 : (r() < 0.65 ? out : -out) * 0.18, w = force * (0.35 + r() * 0.65);
         const fx = Math.sin(k.yaw), fz = -Math.cos(k.yaw);
         const x = k.pos.x + rx * foot + fx * along, z = k.pos.z + rz * foot + fz * along;
         const push = out * w * (2.2 + speed * 0.13), carry = 0.35 + 0.3 * r();

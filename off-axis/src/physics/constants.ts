@@ -58,5 +58,84 @@ export const LEGS = {
   stand: 0.24,
   tuck: 0.74,
   brake: 0.4,
-  air: 0.34,
+  air: 0.3,
+  /** Espace maintenu */
+  press: 0.92,
+  group: 0.86,
+  /** jambes presque tendues juste avant de toucher */
+  reach: 0.14,
 } as const;
+
+export const POP = {
+  /** secondes de compression pour une charge complète */
+  charge: 0.5,
+  /** pop parfait : relâché dans cette fenêtre avant le lip (s) */
+  window: 0.12,
+  /** vitesse ajoutée par un pop parfait, perpendiculaire à la neige (m/s) */
+  speed: 2.4,
+  /** gain de vitesse de rotation d'un pop parfait */
+  spin: 0.1,
+  /** part gardée si l'on relâche trop tôt, puis si l'on est encore comprimé au lip */
+  early: 0.25,
+  late: 0.35,
+  /** au-delà de ce délai avant le lip, relâcher fait un simple petit saut */
+  reach: 0.8,
+  /** petit saut hors kicker (m/s) */
+  hop: 3,
+} as const;
+
+/** Rotations en l'air. Les vitesses sont en rad/s. */
+export const AIR = {
+  /** vrille corps groupé ; un pop parfait la porte à 321°/s */
+  spin: rad(292),
+  spinOpen: rad(185),
+  flip: rad(240),
+  /** vrille pendant une bascule (cork, bio, flatspin) */
+  twist: rad(232),
+  /** touche lâchée : vitesse du corps ouvert, qui s'éteint ensuite */
+  drift: rad(110),
+  driftTau: 0.6,
+  driftEnd: rad(4),
+  /** lissage des vitesses : 95 % en 0,15 s */
+  ease: 0.05,
+  brake: 0.2,
+  corkTilt: 52,
+  /** l'axe d'un cork ou d'un bio part un peu de côté : sans ça, la tête pointe vers la caméra et la bascule ne se voit plus */
+  corkSide: rad(35),
+  flatTilt: 75,
+  /** A ou D gardé depuis le sol ne lance une vrille qu'après ce délai */
+  grace: 0.18,
+  /** … et seulement pour un vrai saut (s) */
+  bigAir: 1.1,
+  /** dépassement toléré avant de repartir pour un tour de plus */
+  settle: rad(25),
+  regrip: rad(60),
+  spinMemory: rad(90),
+  /** part de la trajectoire suivie par l'axe du corps pendant une bascule, puis pendant une vrille */
+  followFlip: 0.25,
+  followSpin: 0.6,
+  spring: 7,
+  /** hauteur du centre de masse au-dessus des skis, debout puis groupé */
+  mass: 0.95,
+  massTight: 0.72,
+  /** le corps s'ouvre à ce temps de la réception */
+  open: 0.45,
+} as const;
+
+/** Aide à la réception : légère, et jamais pour un saut raté. */
+export const AID = { time: 0.5, max: rad(20), rate: rad(62), lost: rad(50) } as const;
+
+export const LAND = {
+  perfect: rad(17),
+  clean: rad(50),
+  /** corps plus penché que ça par rapport à la neige : chute */
+  lean: rad(55),
+  /** corps plus penché que ça : la réception n'est plus parfaite */
+  leanPerfect: rad(30),
+  /** vitesse perdue par une réception de travers, au pire */
+  scrub: 0.34,
+  /** le choc ne coûte de la vitesse qu'au-delà de ça (m/s) */
+  hard: 9,
+} as const;
+
+export const FALL = { tip: 0.36, slide: 1.12, total: 1.62, keep: 0.8, mu: 0.8, minSpeed: 9 } as const;

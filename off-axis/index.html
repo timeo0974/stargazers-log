@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>OFF AXIS</title>
-<meta name="claude:search" content="OFF AXIS, jeu de ski freestyle 3D dans le navigateur, sur PC et téléphone. On descend une piste au lever du soleil, du départ en bois à l'arrivée, en passant par une forêt et trois énormes kickers. Prototype de la phase 1 : glisse, terrain et caméra.">
+<meta name="claude:search" content="OFF AXIS, jeu de ski freestyle 3D dans le navigateur, sur PC et téléphone. On descend une piste au lever du soleil, du départ en bois à l'arrivée, en passant par une forêt et trois énormes kickers. On se comprime, on saute au bord du kicker, puis on tourne : spin, cork, bio, flatspin, backflip, frontflip, réception en avant ou en switch. Prototype de la phase 2 : sauts et rotations.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#5d63a8">
@@ -22,12 +22,14 @@
 <div id="stick" aria-hidden="true"><div></div></div>
 <div id="menu">
   <h1>OFF AXIS</h1>
-  <p id="sous">Phase 1 : glisse, terrain et caméra</p>
+  <p id="sous">Phase 2 : sauts et rotations</p>
   <button id="go" type="button" disabled>Préparation de la piste…</button>
   <button id="re" type="button" hidden>Recommencer</button>
-  <ul id="aide"></ul>
+  <dl id="aide"></dl>
+  <button id="aider" type="button" role="switch" aria-checked="true">Aide à la réception : oui</button>
 </div>
 <button id="pause" type="button" hidden aria-label="Pause">II</button>
+<button id="pop" type="button" hidden aria-label="Pop : maintenir pour se comprimer, relâcher au lip">POP</button>
 <pre id="debug" hidden></pre>
 <script type="module" src="/src/main.ts"></script>
 </body>

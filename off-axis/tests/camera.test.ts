@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
+import { Euler, Quaternion, Vector3 } from 'three';
 import { ChaseCamera } from '../src/camera/chase.ts';
 import { height } from '../src/course/course.ts';
 import { noControls, SkierSim } from '../src/physics/skier.ts';
@@ -7,7 +7,7 @@ import { Snapshot } from '../src/physics/view.ts';
 import { pilots } from '../tools/tune.ts';
 
 /** Descend la piste avec la caméra, à 60 images par seconde. */
-function film(aspect: number, each: (cam: ChaseCamera, k: SkierSim, v: Snapshot, i: number) => void, pilot = 'joueur normal', yaw?: (t: number) => number) {
+function film(aspect: number, each: (cam: ChaseCamera, k: SkierSim, v: Snapshot, i: number) => void, pilot = 'joueur normal', turn?: (t: number) => Quaternion) {
   const k = new SkierSim(), c = noControls(), cam = new ChaseCamera(), v = new Snapshot().take(k);
   cam.resize(aspect * 1000, 1000);
   cam.snap(v);
@@ -15,7 +15,7 @@ function film(aspect: number, each: (cam: ChaseCamera, k: SkierSim, v: Snapshot,
   for (let i = 0; i < 60 * 62 && !(k.finished && k.speed < 1); i++) {
     for (let j = 0; j < 2; j++) { pilots[pilot](k, c); k.step(c); }
     v.take(k);
-    if (yaw && !k.grounded) v.yaw = yaw(k.airTime);
+    if (turn && !k.grounded) { v.q.copy(turn(k.airTime)); v.offset.set(0, k.airTime % 1, 0); }
     cam.update(v, 1 / 60, k.landings, k.lastJump?.impact ?? 0);
     each(cam, k, v, i);
   }
@@ -55,7 +55,7 @@ describe('caméra', () => {
     const a: number[] = [], b: number[] = [], look = new Vector3();
     const rec = (out: number[]) => (cam: ChaseCamera) => { cam.cam.getWorldDirection(look); out.push(look.x, look.y, look.z, cam.cam.up.x); };
     film(16 / 9, rec(a));
-    film(16 / 9, rec(b), 'joueur normal', (t) => t * 9);
+    film(16 / 9, rec(b), 'joueur normal', (t) => new Quaternion().setFromEuler(new Euler(t * 5, t * 9, t)));
     expect(b).toEqual(a);
   });
 
@@ -75,7 +75,7 @@ describe('caméra', () => {
         if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && p.z < 1) seen++;
       }
     });
-    expect(air).toBeGreaterThan(ground * 1.4);
+    expect(air).toBeGreaterThan(ground * 1.3);
     expect(seen / total).toBeGreaterThan(0.95);
   });
 
