@@ -34,7 +34,8 @@ button { font: inherit; color: inherit; }
 #go:focus-visible, #re:focus-visible, #aider:focus-visible, #image:focus-visible, #pause:focus-visible { outline: 3px solid #ff9a5c; outline-offset: 3px; }
 #pause { position: absolute; right: var(--marge-d); top: max(12px, env(safe-area-inset-top)); width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgb(24 30 84 / .4); font-weight: 900; }
 #pop { position: absolute; right: calc(var(--marge-d) + 6px); bottom: calc(max(14px, env(safe-area-inset-bottom)) + clamp(44px, 9vmin, 84px) + 26px); width: 96px; height: 96px; border: 2px solid rgb(255 255 255 / .75); border-radius: 50%; background: rgb(24 30 84 / .34); font-size: 21px; font-weight: 900; font-style: italic; touch-action: none; -webkit-touch-callout: none; }
-#pop.on { background: rgb(255 255 255 / .8); color: #1d2561; transform: scale(.93); }
+#grab { position: absolute; right: calc(var(--marge-d) + 112px); bottom: calc(max(14px, env(safe-area-inset-bottom)) + clamp(44px, 9vmin, 84px) + 10px); width: 78px; height: 78px; border: 2px solid rgb(255 255 255 / .75); border-radius: 50%; background: rgb(24 30 84 / .34); font-size: 16px; font-weight: 900; font-style: italic; touch-action: none; -webkit-touch-callout: none; }
+#grab.on, #pop.on { background: rgb(255 255 255 / .8); color: #1d2561; transform: scale(.93); }
 #stick { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity .15s; }
 #stick.on { opacity: 1; }
 #stick::before { content: ""; position: absolute; left: -62px; top: -62px; width: 124px; height: 124px; border-radius: 50%; border: 2px solid rgb(255 255 255 / .55); background: rgb(24 30 84 / .22); }

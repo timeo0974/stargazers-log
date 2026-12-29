@@ -54,7 +54,7 @@ export function bakeShade(renderer: WebGLRenderer, scene: Scene, course: Course,
 }
 
 const BAKE_VERT = /* glsl */ `
-attribute vec3 aSnow; varying vec3 vP; varying vec3 vN;
+attribute vec4 aSnow; varying vec3 vP; varying vec3 vN;
 ${GROUND_UV}
 void main() { vP = position; vN = normal; gl_Position = vec4(groundUv(aSnow.x, -position.z) * 2. - 1., 0., 1.); }`;
 const BAKE_FRAG = /* glsl */ `

@@ -3,13 +3,11 @@ import {
 } from 'three';
 import type { Course } from '../course/course.ts';
 import { rng } from '../course/maths.ts';
+import { LIFT, pylons, towers as towersOf } from '../course/obstacles.ts';
 import { weathered } from './atmosphere.ts';
 import { castsNear } from './cascades.ts';
 import { reflects } from './mirror.ts';
 import { castsShade as bakes } from './shade.ts';
-
-/** Le télésiège longe la piste à gauche, côté soleil : l'ombre des câbles et des sièges balaie la neige. */
-export const LIFT = { x: -26.5, gauge: 2.5, tower: 88, height: 10.6, pace: 2.6, gap: 17 };
 
 const RED = new Color(0.56, 0.02, 0.018), GREY = new Color(0.3, 0.32, 0.36), DARK = new Color(0.035, 0.038, 0.048), SNOW = new Color(0.86, 0.885, 0.95);
 const paint = (color: Color, roughness = 0.6, metalness = 0) => weathered(new MeshStandardMaterial({ color, roughness, metalness }), { shade: 0.3, taps: 2 });
@@ -45,16 +43,16 @@ export class ParkSet {
   private readonly m = new Matrix4();
 
   constructor(course: Course) {
-    const { centerX, height, netOffset, finish } = course, grey = paint(GREY, 0.42, 0.55), dark = paint(DARK, 0.5, 0.3), red = paint(RED, 0.5), snow = paint(SNOW, 0.9), r = rng(31);
+    const { centerX, height, netOffset } = course, grey = paint(GREY, 0.42, 0.55), dark = paint(DARK, 0.5, 0.3), red = paint(RED, 0.5), snow = paint(SNOW, 0.9), r = rng(31);
     const lamp = weathered(new MeshStandardMaterial({ color: new Color(0.62, 0.66, 0.72), roughness: 0.16, metalness: 0.5, emissive: new Color(0.5, 0.56, 0.62), emissiveIntensity: 0.5 }), { shade: 0.3, taps: 2 });
     // --- pylônes d'éclairage : tube gris, protection rouge épaisse au pied, projecteurs en tête
     const right: Matrix4[] = [], heads: Matrix4[] = [];
-    for (let s = 34, i = 0; s < finish + 40; s += 36 + 8 * r(), i++) {
-      const side = i % 4 === 3 ? -1 : 1, x = centerX(s) + side * (netOffset(s) + 0.55), m = new Matrix4().makeRotationZ((r() - 0.5) * 0.03).setPosition(x, height(x, -s) - 0.35, -s);
+    pylons(course).forEach(({ s, x, side, tilt }, i) => {
+      const m = new Matrix4().makeRotationZ(tilt).setPosition(x, height(x, -s) - 0.35, -s);
       right.push(m);
       // les lampes regardent la piste
       if (i % 2 === 0) heads.push(m.clone().multiply(new Matrix4().makeRotationY(side * Math.PI * 0.5)));
-    }
+    });
     scatter(this.group, merge([new CylinderGeometry(0.15, 0.22, 11.6, 12).translate(0, 5.8, 0), new CylinderGeometry(0.2, 0.2, 0.05, 12).translate(0, 8.1, 0)]), grey, right);
     scatter(this.group, merge([new CylinderGeometry(0.52, 0.52, 2.15, 18).translate(0, 1.42, 0), new TorusGeometry(0.49, 0.045, 5, 14).rotateX(Math.PI / 2).translate(0, 2.5, 0)]), red, right);
     scatter(this.group, merge([0.55, 1.45, 2.1].map((y) => new CylinderGeometry(0.532, 0.532, 0.055, 18, 1, true).translate(0, y, 0))), dark, right);
@@ -83,8 +81,7 @@ export class ParkSet {
     scatter(this.group, new CylinderGeometry(0.021, 0.026, 1.5, 7).translate(0, 0.55, 0), red, posts);
 
     // --- télésiège
-    const S0 = -52, S1 = course.sMax - 14, towers: number[] = [];
-    for (let s = S0; s <= S1; s += LIFT.tower) towers.push(s);
+    const towers = towersOf(course), S0 = towers[0];
     const head = towers.map((s) => height(LIFT.x, -s) + LIFT.height);
     // le câble pend un peu entre deux pylônes
     const cable = (s: number) => {

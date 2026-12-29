@@ -5,7 +5,8 @@ import { Loop } from './core/loop.ts';
 import { BIG_AIR } from './course/big-air.ts';
 import { altitudeAt, distanceLeft, type Course } from './course/course.ts';
 import { deg } from './course/maths.ts';
-import { DT } from './physics/constants.ts';
+import { AID_LEVELS, AIDS, DT, type AidLevel } from './physics/constants.ts';
+import { GRABS } from './physics/grabs.ts';
 import { noControls, SkierSim } from './physics/skier.ts';
 import { Snapshot } from './physics/view.ts';
 import { air, Atmosphere, DAWN, DAY } from './render/atmosphere.ts';
@@ -19,6 +20,7 @@ import { Spray } from './render/spray.ts';
 import { Tracks } from './render/tracks.ts';
 import { World } from './render/world.ts';
 import { SNOWPARK } from './course/snowpark.ts';
+import { snowName } from './course/surface.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
@@ -38,8 +40,8 @@ const scene = new Scene(), sky = new Atmosphere(scene, renderer, Q.clouds), chas
 sky.set(DAWN);
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) chase.shake = 0;
 
-const sim = new SkierSim(), prev = new Snapshot().take(sim), curr = new Snapshot().take(sim), view = new Snapshot().take(sim);
-const input = new Input($('vue'), $('stick'), $('pop')), idle = noControls();
+const sim = new SkierSim(), prev = new Snapshot().snap(sim), curr = new Snapshot().snap(sim), view = new Snapshot().snap(sim);
+const input = new Input($('vue'), $('stick'), $('pop'), $('grab')), idle = noControls();
 let skier = new SkierModel(OUTFITS[0]), dressed = OUTFITS[0];
 const tracks = new Tracks(), spray = new Spray(Q.spray), flakes = new Flakes(touch ? 380 : 700);
 let world: World | null = null;
@@ -60,20 +62,20 @@ function applyLevel() {
 }
 
 type Mode = 'menu' | 'run' | 'pause';
-let mode: Mode = 'menu', noteUntil = 0, seenLandings = 0, frames = 0, fps = 0, fpsAt = 0;
+let mode: Mode = 'menu', noteUntil = 0, seenLandings = 0, seenCuts = 0, frames = 0, fps = 0, fpsAt = 0;
 let sticky = false;
 /** image à redessiner même en pause ; secondes passées au menu ; une image sur deux */
 let stale = true, waited = 0, skipped = false;
 /** reflets et ombres à refaire en entier à la prochaine image */
 let fresh = false;
 
-/** Aide à la réception : réglage gardé d'une visite à l'autre, `?aide=0` pour la couper d'office. */
+/** Aides : réglage gardé d'une visite à l'autre, `?aide=assiste`, `normal` ou `realiste` pour l'imposer. */
 // l'indice des niveaux a changé : l'ancien réglage « image » n'est plus lu
 const store = { get: (k = 'aide') => { try { return localStorage.getItem(`offaxis.${k}`); } catch { return null; } }, set: (v: string, k = 'aide') => { try { localStorage.setItem(`offaxis.${k}`, v); } catch { /* navigation privée */ } } };
-function setAssist(on: boolean) {
-  sim.assist = on;
-  $('aider').setAttribute('aria-checked', String(on));
-  $('aider').textContent = `Aide à la réception : ${on ? 'oui' : 'non'}`;
+function setAid(level: AidLevel) {
+  sim.aidLevel = level;
+  $('aider').textContent = `Aides : ${AIDS[level].name}`;
+  if (sim.course) help(sim.course);
 }
 
 function note(text: string, seconds = 2.2) {
@@ -84,8 +86,8 @@ function note(text: string, seconds = 2.2) {
 
 function restart(go = true) {
   sim.reset(); tracks.reset(); spray.reset();
-  seenLandings = 0;
-  prev.take(sim); curr.take(sim); view.take(sim);
+  seenLandings = seenCuts = 0;
+  prev.snap(sim); curr.snap(sim); view.snap(sim);
   chase.snap(view);
   flakes.cut(); pipeline.cut(); mirror.cut(); world?.pond?.reset();
   governor.pause();
@@ -98,7 +100,7 @@ function show(m: Mode) {
   mode = m; stale = true;
   $('menu').hidden = m === 'run';
   $('hud').hidden = m === 'menu';
-  $('pause').hidden = $('pop').hidden = m !== 'run' || !touch;
+  $('pause').hidden = $('pop').hidden = $('grab').hidden = m !== 'run' || !touch;
   $('re').hidden = m !== 'pause';
   $('go').textContent = m === 'pause' ? 'Reprendre' : 'Descendre';
   $('sous').textContent = m === 'pause' ? 'Pause' : 'Deux pistes : Big Air et Snowpark';
@@ -111,7 +113,9 @@ function tick(at: number) {
   sim.step(mode === 'run' ? c : idle);
   tracks.step(sim);
   spray.step(sim, DT);
-  curr.take(sim);
+  curr.snap(sim);
+  // remis sur la piste après être sorti : ni la caméra ni le skieur ne traversent l'image
+  if (sim.cuts !== seenCuts) { seenCuts = sim.cuts; prev.copy(curr); view.copy(curr); chase.snap(view); pipeline.cut(); }
   if (sim.landings !== seenLandings) {
     seenLandings = sim.landings;
     const j = sim.lastJump!;
@@ -126,9 +130,9 @@ function tick(at: number) {
 function draw(dt: number, alpha: number) {
   const live = mode === 'pause' ? 0 : dt;
   view.mix(prev, curr, alpha);
+  skier.update(view);
   if (live > 0) {
     chase.update(view, live, sim.landings, sim.lastJump?.impact ?? 0);
-    skier.update(view, live, input.controls.steer);
     flakes.update(chase.cam.position, live, chase.cam.aspect);
     if (mode === 'run') spray.upload(sim.course.centerX);
   }
@@ -159,14 +163,16 @@ function draw(dt: number, alpha: number) {
     const x = up ? { axis: k.axis, tilt: k.tilt, phi: k.phiDone + k.phi, psi: k.psi, total: k.total, inv: k.inverted } : { axis: j?.axis ?? 'aucun', tilt: j?.axisTilt ?? 0, phi: j?.phi ?? 0, psi: j?.psi ?? 0, total: j?.total ?? 0, inv: j?.inverted ?? 0 };
     const p = up || sim.pop.kind !== 'aucun' ? sim.pop : j?.pop ?? sim.pop;
     $('debug').textContent = [
-      `vitesse        ${(sim.speed * 3.6).toFixed(1)} km/h   max ${(sim.maxSpeed * 3.6).toFixed(0)}${sim.switch ? '   SWITCH' : ''}${sim.fall >= 0 ? '   CHUTE' : ''}`,
+      `vitesse        ${(sim.speed * 3.6).toFixed(1)} km/h   max ${(sim.maxSpeed * 3.6).toFixed(0)}${sim.switch ? '   SWITCH' : ''}${sim.fall >= 0 ? `   CHUTE (${sim.cause}) ${sim.fall.toFixed(1)} s` : ''}`,
       `en l'air       ${up ? `${sim.airTime.toFixed(2)} s   réception dans ${sim.ttl.toFixed(2)} s` : 'non'}`,
       `axe            ${x.axis}   incliné de ${d(x.tilt)}`,
       `phi ${d(x.phi)}   psi ${d(x.psi)}   total ${d(x.total)}   tête en bas ${x.inv}`,
       `pop            charge ${(sim.charge * 100).toFixed(0).padStart(3)} %   ${p.kind}${p.timing >= 0 ? `, ${(p.timing * 1000).toFixed(0)} ms avant le lip` : ''}${p.strength ? `, force ${(p.strength * 100).toFixed(0)} %` : ''}`,
       `réception      ${j ? `${j.result}${j.switched ? ' en switch' : ''}   skis ${d(j.off)}  corps ${d(j.tilt)}  pente ${d(j.slopeAngle)}  choc ${j.impact.toFixed(1)} m/s` : 'aucune'}`,
       `dernier saut   ${j ? `${j.airTime.toFixed(2)} s  ${j.distance.toFixed(0)} m  +${j.apex.toFixed(1)} m  lip ${(j.takeoffSpeed * 3.6).toFixed(0)} km/h` : 'aucun'}`,
-      `inclinaison   ${d(sim.lean)}   dérapage ${d(sim.slip)}   appui ${sim.load.toFixed(2)} g   aide ${sim.assist ? 'oui' : 'non'}`,
+      `inclinaison   ${d(sim.lean)}   dérapage ${d(sim.slip)}   charge ${sim.load.toFixed(2)} g   aides ${AIDS[sim.aidLevel].name}`,
+      `skis           ${sim.skis.map((q) => `carre ${d(q.edge)} appui ${(q.press * 100).toFixed(0)} % prise ${(q.used * 100).toFixed(0)} %`).join('   |   ')}   ${snowName(sim.skis[0].snow)}`,
+      `équilibre     ${d(sim.balance.side)} côté ${d(sim.balance.fore)} avant   rattrapage ${(sim.balance.fight * 100).toFixed(0)} %   élan armé ${(sim.arm.spin * 100).toFixed(0)} / ${(sim.arm.flip * 100).toFixed(0)}   grab ${sim.grab > 0.05 ? GRABS[sim.grabKind].name : 'aucun'}`,
       ...(sim.course.rails.length ? [`rail           ${sim.ride.rail ? `${sim.ride.rail.id}   skis ${d(sim.ride.turn)}   balance ${d(sim.ride.sway)}` : sim.aim ? `vise ${sim.aim.id}` : sim.lastRail ? `dernier : ${sim.lastRail.id}  ${sim.lastRail.length.toFixed(1)} m  ${sim.lastRail.time.toFixed(2)} s  sortie ${d(sim.lastRail.out)}  ${sim.lastRail.end}` : 'aucun'}`] : []),
       `s ${sim.s.toFixed(1)} m   t ${sim.time.toFixed(1)} s   champ ${chase.verticalFov.toFixed(0)}°   ${fps.toFixed(0)} i/s`,
       `image ${LEVELS[governor.level].name}   appels ${renderer.info.render.calls}   triangles ${(renderer.info.render.triangles / 1000).toFixed(0)}k`,
@@ -243,7 +249,6 @@ async function load(course: Course) {
   await breath();
   sim.use(course); chase.course = course;
   dress(course === SNOWPARK ? OUTFITS[1] : OUTFITS[0]);
-  skier.flex = course === SNOWPARK ? 1 : 0;
   sky.set(course === SNOWPARK ? DAY : DAWN);
   renderer.toneMappingExposure = sky.mood.exposure;
   await raise(course);
@@ -277,7 +282,7 @@ function onPress(id: string, type: 'pointerdown' | 'pointerup', act: () => void)
 }
 onPress('go', 'pointerup', press);
 onPress('re', 'pointerup', () => restart());
-onPress('aider', 'pointerup', () => { setAssist(!sim.assist); store.set(sim.assist ? '1' : '0'); });
+onPress('aider', 'pointerup', () => { setAid(AID_LEVELS[(AID_LEVELS.indexOf(sim.aidLevel) + 1) % AID_LEVELS.length]); store.set(sim.aidLevel, 'aides'); });
 const setImage = (n: number | null) => { governor.force(n); if (n === null) governor.level = Q.start; applyLevel(); };
 onPress('image', 'pointerup', () => {
   const n = governor.forced === null ? 0 : governor.forced + 1;
@@ -285,7 +290,8 @@ onPress('image', 'pointerup', () => {
   store.set(governor.forced === null ? '' : String(governor.forced), 'graphismes');
 });
 onPress('pause', 'pointerdown', () => show('pause'));
-input.onRestart = () => { if (mode !== 'menu') restart(); };
+// à terre, R relève tout de suite ; debout, R recommence
+input.onRestart = () => { if (mode === 'run' && sim.fall >= 0 && sim.rise === 0) sim.getUp(); else if (mode !== 'menu') restart(); };
 input.onPause = () => { if (mode === 'run') show('pause'); else if (mode === 'pause') show('run'); };
 input.onAny = () => { if (sticky && touch) restart(); };
 addEventListener('keydown', (e) => { if (e.target instanceof HTMLButtonElement && e.target.id !== 'go') return; if (mode === 'menu' && ['KeyW', 'Space', 'Enter'].includes(e.code) && !e.repeat) { e.preventDefault(); press(); } });
@@ -295,18 +301,24 @@ addEventListener('resize', resize);
 const RAIL: [string, Array<[string, string]>] = ['Rails', touch
   ? [['Côté, avant le rail', 'arriver en travers'], ['Côté, un coup bref', 'garder l’équilibre'], ['Côté, tenu', 'tourner les skis'], ['POP', 'sortir en sautant']]
   : [['A D avant le rail', 'arriver en travers'], ['A D, un coup bref', 'garder l’équilibre'], ['A D tenu', 'tourner les skis'], ['Espace', 'sortir en sautant']]];
-const LINES: Array<[string, Array<[string, string]>]> = touch
+type Lines = Array<[string, Array<[string, string]>]>;
+/** Les commandes dépendent des aides : en Assisté, une touche en l'air lance la rotation ; sinon, elle s'arme sur la neige. */
+const lines = (launch: boolean): Lines => touch
   ? [
     ['Au sol', [['Pouce gauche', 'tourner'], ['Haut', 'schuss'], ['Bas', 'freiner'], ['POP', 'maintenir, puis relâcher au lip']]],
-    ['En l’air', [['Gauche / droite', 'spin'], ['Haut / bas', 'flip avant / arrière'], ['Diagonale', 'bio ou cork']]],
+    launch ? ['En l’air', [['Gauche / droite', 'spin'], ['Haut / bas', 'flip avant / arrière'], ['Diagonale', 'bio ou cork']]]
+      : ['Rotation', [['POP + gauche / droite', 'armer un spin'], ['POP + bas', 'armer un backflip'], ['En l’air, tenir', 'se grouper, tourner vite'], ['Lâcher', 's’ouvrir, ralentir']]],
+    ['Grab', [['GRAB', 'mute'], ['+ bas, haut, côté', 'tail, japan, safety']]],
   ]
   : [
     ['Au sol', [['A D', 'carver'], ['W', 'schuss'], ['S', 'freiner'], ['Espace', 'maintenir, puis relâcher au lip']]],
-    ['En l’air', [['A D', 'spin'], ['W', 'frontflip'], ['S', 'backflip'], ['A D + S', 'cork'], ['A D + W', 'bio'], ['A D + ← →', 'flatspin'], ['← →', 'sideflip'], ['↓', 'demi-vitesse']]],
-    ['Partie', [['R', 'recommencer'], ['Échap', 'pause']]],
+    launch ? ['En l’air', [['A D', 'spin'], ['W', 'frontflip'], ['S', 'backflip'], ['A D + S', 'cork'], ['A D + W', 'bio'], ['A D + ← →', 'flatspin'], ['← →', 'sideflip'], ['↓', 'demi-vitesse']]]
+      : ['Rotation', [['Espace + A D', 'armer un spin'], ['+ S', 'un backflip'], ['+ W réappuyé', 'un frontflip'], ['+ A D et S', 'un cork'], ['En l’air, tenir', 'se grouper, tourner vite'], ['Lâcher', 's’ouvrir, ralentir']]],
+    ['Grabs', [['Maj', 'mute'], ['Q', 'tail'], ['E', 'japan'], ['F', 'safety']]],
+    ['Partie', [['R', 'recommencer, ou se relever'], ['Échap', 'pause']]],
   ];
-const help = (c: Course) => { $('aide').innerHTML = (c.rails.length ? [...LINES.slice(0, 2), RAIL, ...LINES.slice(2)] : LINES).map(([title, keys]) => `<div><dt>${title}</dt><dd>${keys.map(([k, x]) => `<span><kbd>${k}</kbd>${x}</span>`).join('')}</dd></div>`).join(''); };
-setAssist(params.get('aide') !== '0' && store.get() !== '0');
+function help(c: Course) { const l = lines(AIDS[sim.aidLevel].launch); $('aide').innerHTML = (c.rails.length ? [...l.slice(0, 2), RAIL, ...l.slice(2)] : l).map(([title, keys]) => `<div><dt>${title}</dt><dd>${keys.map(([k, x]) => `<span><kbd>${k}</kbd>${x}</span>`).join('')}</dd></div>`).join(''); }
+{ const want = params.get('aide') ?? store.get('aides'); setAid(AID_LEVELS.find((l) => l === want) ?? 'normal'); }
 $('debug').hidden = !debug;
 {
   const want = params.get('qualite') ?? (manual ? null : store.get('graphismes'));
@@ -358,9 +370,10 @@ window.offaxis = {
     // phase 2 : rotation en cours (angles en degrés), pop et réception
     axis: sim.rot.axis, axisTilt: deg(sim.rot.tilt), phi: deg(sim.rot.phiDone + sim.rot.phi), psi: deg(sim.rot.psi), degrees: deg(sim.rot.total), inverted: sim.rot.inverted,
     phiRate: deg(sim.rot.phiRate), psiRate: deg(sim.rot.psiRate), group: sim.rot.group, ttl: sim.grounded ? 0 : sim.ttl, q: sim.q.toArray(),
-    charge: sim.charge, pop: sim.pop, switch: sim.switch, fallen: sim.fall >= 0, falls: sim.falls, assist: sim.assist,
+    charge: sim.charge, pop: sim.pop, switch: sim.switch, fallen: sim.fall >= 0, rise: sim.rise, falls: sim.falls, assist: sim.assist, aid: sim.aidLevel, cause: sim.cause, tumbles: sim.tumbles,
+    balance: { side: deg(sim.balance.side), fore: deg(sim.balance.fore), fight: sim.balance.fight }, drift: sim.drift, snow: snowName(sim.skis[0].snow), arm: { ...sim.arm }, grab: sim.grab > 0.05 ? GRABS[sim.grabKind].name : null, grabGap: skier.grabGap(view),
     landing: sim.lastJump && {
-      result: sim.lastJump.result, switched: sim.lastJump.switched, skis: deg(sim.lastJump.off), body: deg(sim.lastJump.tilt), slope: deg(sim.lastJump.slopeAngle), impact: sim.lastJump.impact,
+      result: sim.lastJump.result, outcome: sim.lastJump.outcome, risk: sim.lastJump.risk, grabs: sim.lastJump.grabs, switched: sim.lastJump.switched, skis: deg(sim.lastJump.off), body: deg(sim.lastJump.tilt), slope: deg(sim.lastJump.slopeAngle), impact: sim.lastJump.impact,
       axis: sim.lastJump.axis, axisTilt: deg(sim.lastJump.axisTilt), phi: deg(sim.lastJump.phi), psi: deg(sim.lastJump.psi), degrees: deg(sim.lastJump.total), inverted: sim.lastJump.inverted, pop: sim.lastJump.pop,
     },
     vx: sim.vel.x, vz: sim.vel.z, keys: [...input.down], calls: renderer.info.render.calls, tris: renderer.info.render.triangles,

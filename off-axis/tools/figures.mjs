@@ -16,7 +16,7 @@ export const TRICKS = {
 };
 const size = format === 'portrait' ? { width: 450, height: 800 } : { width: 960, height: 540 };
 const srv = await serve();
-const { browser, page, errors } = await open(srv.url, { ...size, scale: Number(process.env.SCALE ?? 1), query: `manual&ombres=${process.env.OMBRES ?? 2048}${process.env.DEBUG ? '&debug' : ''}` });
+const { browser, page, errors } = await open(srv.url, { ...size, scale: Number(process.env.SCALE ?? 1), query: `aide=assiste&manual&ombres=${process.env.OMBRES ?? 2048}${process.env.DEBUG ? '&debug' : ''}` });
 const go = (t) => page.evaluate((x) => window.offaxis.advance(x), t), F = 1 / 60;
 await page.keyboard.press('Enter');
 for (const [name, trick] of Object.entries(TRICKS)) {

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { BIG_AIR, baseHeight, centerX, FINISH_S, height, KICKERS, lipRise, netOffset, normalAt, S_MIN } from '../src/course/big-air.ts';
 import { rad, rng } from '../src/course/maths.ts';
-import { CARVE, DT, G } from '../src/physics/constants.ts';
+import { CARVE, DRAG, DT, G, GLIDE } from '../src/physics/constants.ts';
+import { GROOMED } from '../src/course/surface.ts';
 import { noControls, SkierSim, type JumpInfo } from '../src/physics/skier.ts';
 import { columns, rows } from '../src/render/terrain.ts';
 import { pilots, type Pilot } from '../tools/tune.ts';
@@ -23,10 +24,11 @@ function run(pilot: Pilot, seconds = 120, each?: (k: SkierSim) => void) {
 }
 
 describe('piste', () => {
-  it('fait 1,1 km et 350 m de dénivelé, à 3 % près', () => {
+  // 350 m au départ ; la traînée réelle (100 km/h au plus sur 20°) demande plus de pente pour garder 4 à 5 s en l'air
+  it('fait 1,1 km et 440 m de dénivelé, à 3 % près', () => {
     expect(FINISH_S).toBe(1100);
-    expect(-baseHeight(FINISH_S)).toBeGreaterThan(340);
-    expect(-baseHeight(FINISH_S)).toBeLessThan(361);
+    expect(-baseHeight(FINISH_S)).toBeGreaterThan(427);
+    expect(-baseHeight(FINISH_S)).toBeLessThan(453);
   });
 
   it('a une hauteur continue partout, sauf la vive arête des lips', () => {
@@ -67,17 +69,18 @@ describe('piste', () => {
 
 describe('glisse', () => {
   it('conserve l’énergie sans frottement', () => {
-    const plow = CARVE.plow;
-    Object.assign(CARVE, { plow: 0 });
+    const plow = CARVE.plow, { up, tuck } = DRAG;
+    Object.assign(CARVE, { plow: 0 }); Object.assign(DRAG, { up: 0, tuck: 0 });
     try {
-      const k = new SkierSim({ ...BIG_AIR, snow: { ...BIG_AIR.snow, mu: 0, dragUp: 0, dragTuck: 0 } }), c = noControls();
+      const k = new SkierSim({ ...BIG_AIR, surface: (_x, _z, o) => Object.assign(o, GROOMED, { mu: 0, plow: 0 }) }), c = noControls();
       k.start();
-      while (k.time < 1.7) k.step(c);
+      // les pas de patineur du départ, eux, donnent de l'énergie : on mesure après
+      while (k.time < 1.7 || k.speed < GLIDE.skateBelow) k.step(c);
       const e = () => k.speed ** 2 / 2 + G * k.pos.y, e0 = e(), y0 = k.pos.y;
       while (k.grounded && k.s < 130) k.step(c);
       expect(Math.abs(e() - e0) / (G * (y0 - k.pos.y))).toBeLessThan(0.01);
     } finally {
-      Object.assign(CARVE, { plow });
+      Object.assign(CARVE, { plow }); Object.assign(DRAG, { up, tuck });
     }
   });
 
@@ -107,13 +110,14 @@ describe('glisse', () => {
       k.start();
       while (k.s < 60) k.step(c);
       set(c);
-      for (let i = 0; i < 240; i++) k.step(c);
-      return k;
+      let slip = 0;
+      for (let i = 0; i < 240; i++) { k.step(c); slip = Math.max(slip, Math.abs(k.slip)); }
+      return { speed: k.speed, slip };
     };
     const plain = after(() => {}), tuck = after((c) => { c.tuck = 1; }), brake = after((c) => { c.brake = 1; });
     expect(tuck.speed).toBeGreaterThan(plain.speed + 0.4);
     expect(brake.speed).toBeLessThan(plain.speed * 0.72);
-    expect(Math.abs(brake.slip)).toBeGreaterThan(1);
+    expect(brake.slip).toBeGreaterThan(1);
   });
 
   it('ne traverse jamais les filets, même en fonçant dedans', () => {
@@ -149,12 +153,13 @@ describe('sauts', () => {
   });
 
   it('suit une parabole : l’écart avec la formule reste faible sans air', () => {
-    const k = new SkierSim({ ...BIG_AIR, snow: { ...BIG_AIR.snow, dragAir: 0 } }), c = noControls();
+    const k = new SkierSim(), c = noControls(), { air } = DRAG;
     k.start();
     while (!(!k.grounded && k.s > KICKERS[0].lip - 1)) k.step(c);
     const y = k.pos.y, vy = k.vel.y;
     const n = 240;
-    for (let i = 0; i < n; i++) k.step(c);
+    Object.assign(DRAG, { air: 0 });
+    try { for (let i = 0; i < n; i++) k.step(c); } finally { Object.assign(DRAG, { air }); }
     const t = n * DT;
     expect(k.pos.y).toBeCloseTo(y + vy * t - (G * t * t) / 2, 3);
   });
@@ -163,14 +168,14 @@ describe('sauts', () => {
     it(`respecte le cahier des charges : ${name}`, () => {
       const { k, lips, jumps, at } = run(pilots[name]);
       expect(jumps).toHaveLength(3);
-      for (const v of lips) { expect(v).toBeGreaterThan(100); expect(v).toBeLessThan(130); }
-      for (const j of jumps) { // sans schuss et en tournant dans la forêt, on arrive à 104 km/h au kicker 1 : le saut est plus court, mais retombe dans la pente
-        expect(j.airTime).toBeGreaterThan(name === 'jamais schuss' && j.kicker === 0 ? 3 : 3.8); expect(j.airTime).toBeLessThan(5.05);
+      for (const v of lips) { expect(v).toBeGreaterThan(85); expect(v).toBeLessThan(112); }
+      for (const j of jumps) { // sans jamais de schuss, on arrive plus lentement : le saut est plus court, mais retombe dans la pente
+        expect(j.airTime).toBeGreaterThan(name === 'joueur normal' ? 4 : 3.45); expect(j.airTime).toBeLessThan(5.05);
         expect(j.impact).toBeLessThan(9); expect(j.distance).toBeGreaterThan(KICKERS[j.kicker].knuckle + 10); expect(j.result).toBe('parfaite'); }
       expect(at[1] - at[0]).toBeGreaterThan(7.5); expect(at[1] - at[0]).toBeLessThan(9);
       expect(at[2] - at[1]).toBeGreaterThan(7.5); expect(at[2] - at[1]).toBeLessThan(9);
       expect(k.time).toBeGreaterThan(45); expect(k.time).toBeLessThan(60);
-      expect(k.maxSpeed * 3.6).toBeGreaterThan(172); expect(k.maxSpeed * 3.6).toBeLessThan(200);
+      expect(k.maxSpeed * 3.6).toBeGreaterThan(125); expect(k.maxSpeed * 3.6).toBeLessThan(150);
     });
 
   it('la normale juste avant le lip est celle de la face, pas celle du vide', () => {

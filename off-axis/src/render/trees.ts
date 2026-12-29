@@ -1,11 +1,11 @@
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, type Mesh, MeshStandardMaterial, Quaternion, type Texture, Vector3 } from 'three';
 import type { Course } from '../course/course.ts';
-import { noise2, rng } from '../course/maths.ts';
+import { rng } from '../course/maths.ts';
+import { plantForest, treesFor, type TreeSpot } from '../course/obstacles.ts';
 import { weathered } from './atmosphere.ts';
 import { CAST_LAYER, castsNear } from './cascades.ts';
 import { MIRROR_LAYER, reflects } from './mirror.ts';
 import { frostedKinds } from './frost.ts';
-import { LIFT } from './park.ts';
 import { castsShade, SHADE_LAYER } from './shade.ts';
 
 const NEEDLE = new Color(0.035, 0.075, 0.095), NEEDLE_TIP = new Color(0.08, 0.14, 0.16), SNOW = new Color(0.84, 0.88, 0.96), BARK = new Color(0.1, 0.065, 0.055);
@@ -62,38 +62,6 @@ function fir(tiers: number, sides: number, seed: number) {
   return g;
 }
 
-/** @property deep distance au bord de la piste, en mètres */
-export interface TreeSpot { x: number; y: number; z: number; h: number; w: number; a: number; kind: number; deep: number }
-
-/** Forêt déterministe : dense en haut, plus ouverte autour des kickers, jamais dans les filets. */
-export function plantForest(course: Course, count: number): TreeSpot[] {
-  const { centerX, height, netOffset } = course, park = course.id === 'snowpark';
-  const r = rng(2920), spots: TreeSpot[] = [], cell = 3.4, taken = new Set<string>();
-  for (let tries = 0; spots.length < count && tries < count * 14; tries++) {
-    const s = -64 + r() * (course.sMax + 50), left = r() < (park ? 0.4 : 0.56);
-    const gap = park ? 3.4 + 2 * r() : 3.2 + 3 * r();
-    const o = gap + Math.pow(r(), park ? 2.1 : 1.75) * (left ? 175 : 130);
-    const u = (left ? -1 : 1) * (netOffset(s) + o);
-    // clairières
-    const density = park
-      ? 0.36 + 1.15 * noise2(u * 0.03 + 40, s * 0.026) + (o > 45 ? 0.2 : 0)
-      : 0.62 + 0.75 * noise2(u * 0.021 + 40, s * 0.02) + (s < 300 ? 0.32 : -0.05) + (o > 45 ? 0.12 : 0);
-    if (r() > density) continue;
-    if (s < 16 && o < 9) continue;
-    const x = centerX(s) + u, key = `${Math.round(x / cell)},${Math.round(s / cell)}`;
-    // tranchée du télésiège
-    if (park && Math.abs(x - LIFT.x) < 6.5) continue;
-    if (taken.has(key)) continue;
-    taken.add(key);
-    const h = (7.5 + 10.5 * Math.pow(r(), 1.2)) * (o < 9 ? 0.82 : 1);
-    const kind = Math.floor(r() * 2.999), w = h * (0.88 + 0.36 * r()), a = r() * 6.28;
-    // un arbre nu sur neuf, plus petit
-    const bare = park && r() < 0.11;
-    spots.push({ x, y: height(x, -s) - 0.25, z: -s, h: bare ? h * 0.72 : h, w: bare ? h * 0.8 : park ? w * 1.12 : w, a, kind: bare ? 3 : kind, deep: o });
-  }
-  return spots;
-}
-
 interface Lot { z: number; near: Mesh[]; far: Mesh[]; cast: Mesh[]; back: Mesh[]; dim: Mesh[] }
 const LOT = 64;
 /** Snowpark : au-delà, l'ombre d'un sapin (deux fois sa hauteur) n'atteint plus la piste, et la lisière le cache à moitié. */
@@ -109,7 +77,7 @@ export class Forest {
 
   constructor(course: Course, count: number, nearRange: number, aniso: number) {
     // un arbre givré de près coûte deux fois un sapin de Big Air : moins d'arbres, et le détail s'arrête plus tôt
-    const park = course.id === 'snowpark', spots = plantForest(course, park ? Math.round(count * 0.47) : count);
+    const park = course.id === 'snowpark', spots = plantForest(course, treesFor(course, count));
     this.nearRange = park ? nearRange * 0.5 : nearRange;
     const frost = park ? frostedKinds(aniso) : null;
     if (frost) this.map = frost.map;

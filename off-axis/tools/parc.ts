@@ -2,10 +2,12 @@
 import { deg } from '../src/course/maths.ts';
 import { EASY, HARD, PARK_KICKERS, SNOWPARK, centerX } from '../src/course/snowpark.ts';
 import { noControls, SkierSim } from '../src/physics/skier.ts';
+import type { AidLevel } from '../src/physics/constants.ts';
 
-export interface Run { easy: boolean; tuck: boolean; pop: boolean; slide: number; balance: boolean }
+export interface Run { easy: boolean; tuck: boolean; pop: boolean; slide: number; balance: boolean; aid?: AidLevel }
 export function descend(o: Run, log: (t: string) => void = () => {}) {
   const k = new SkierSim(SNOWPARK), c = noControls(), line = o.easy ? EASY : HARD;
+  if (o.aid) k.aidLevel = o.aid;
   k.start();
   const jumps: Array<{ s: number; air: number; dist: number; impact: number; angle: number; kmh: number; result: string }> = [], rails: Array<{ id: string; time: number; length: number; end: string; sway: number }> = [], speeds: number[] = [];
   let n = 0, riding = '', from = 0, sway = 0, steer = 0, falls = 0, hits = 0, tapped = 0, tap = 0;
@@ -48,7 +50,7 @@ if (process.argv[1]?.endsWith('parc.ts')) {
   console.log('dénivelé', (-SNOWPARK.baseHeight(700)).toFixed(0), 'm');
   for (const easy of a.includes('facile') ? [true] : a.includes('difficile') ? [false] : [true, false])
     for (const tuck of a.includes('w') ? [true] : a.includes('sansw') ? [false] : [false, true]) {
-      const pop = a.includes('pop'), r = descend({ easy, tuck, pop, slide: a.includes('slide') ? 1 : 0, balance: !a.includes('mou') }, a.includes('court') ? undefined : console.log);
+      const pop = a.includes('pop'), r = descend({ easy, tuck, pop, slide: a.includes('slide') ? 1 : 0, balance: !a.includes('mou'), aid: (['assiste', 'normal', 'realiste'] as const).find((n) => a.includes(n)) }, a.includes('court') ? undefined : console.log);
       console.log(`${easy ? 'FACILE' : 'DIFFICILE'} ${tuck ? 'W' : 'sans W'}${pop ? ' + pop' : ''} : ${r.time.toFixed(1)} s, chutes ${r.falls}, chocs ${r.hits}, vitesse ${r.min.toFixed(0)}/${r.p10.toFixed(0)}/${r.mid.toFixed(0)}/${r.p90.toFixed(0)}/${r.max.toFixed(0)} km/h\n`);
     }
 }

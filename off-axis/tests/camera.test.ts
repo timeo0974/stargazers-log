@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Euler, Quaternion, Vector3 } from 'three';
 import { ChaseCamera } from '../src/camera/chase.ts';
-import { height } from '../src/course/big-air.ts';
+import { height, KICKERS } from '../src/course/big-air.ts';
 import { noControls, SkierSim } from '../src/physics/skier.ts';
 import { Snapshot } from '../src/physics/view.ts';
 import { pilots } from '../tools/tune.ts';
@@ -64,8 +64,8 @@ describe('caméra', () => {
     let ground = 0, air = 0, seen = 0, total = 0;
     film(16 / 9, (cam, k, v) => {
       const d = cam.cam.position.distanceTo(v.pos);
-      if (k.grounded && k.s > 250 && k.s < 280) ground = Math.max(ground, d);
-      if (!k.grounded && k.airTime > 1.2 && k.s < 420) {
+      if (k.grounded && k.s > KICKERS[0].lip - 40 && k.s < KICKERS[0].lip) ground = Math.max(ground, d);
+      if (!k.grounded && k.airTime > 1.2 && k.s < KICKERS[1].lip - 40) {
         air = Math.max(air, d);
         // point de réception prévu, sur la trajectoire balistique
         const q = k.pos.clone(), w = k.vel.clone();

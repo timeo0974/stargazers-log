@@ -1,8 +1,9 @@
 import { Profile, slopeFromKeys } from './profile.ts';
 import { clamp, noise2, rad, sat, smooth } from './maths.ts';
 import type { Course, Kicker, Vec3 } from './course.ts';
+import { blend, GROOMED, ICE, PACKED, POWDER, type IcePatch, type Snow } from './surface.ts';
 
-/** BIG AIR : 1,1 km, 350 m de dénivelé, trois énormes kickers. */
+/** BIG AIR : 1,1 km, 439 m de dénivelé, trois énormes kickers. */
 export const START_S = 0;
 export const FINISH_S = 1100;
 export const S_MIN = -70;
@@ -23,38 +24,40 @@ export interface BigKicker extends Kicker {
  * Plus on saute loin, plus la neige est raide là où l'on tombe : c'est ce qui garde le choc sous 9 m/s partout.
  */
 export const KICKERS: readonly BigKicker[] = [
-  { lip: 320, u: 0, run: 38, lipDeg: 25, half: 10.5, table: 9.4, knuckle: 61.5, landing: 94.8, approach: -6, flat: -2.4, slopes: [-15.7, -31, -41.2], hold: 69.5 },
-  { lip: 532, u: 0, run: 38, lipDeg: 29.5, half: 10.5, table: 10, knuckle: 75.7, landing: 68.9, approach: -3, flat: 1.5, slopes: [-14, -30.7, -36.4], hold: 62.2 },
-  { lip: 766.3, u: 0, run: 44, lipDeg: 27, half: 12.5, table: 7.9, knuckle: 80, landing: 110, approach: -6.6, flat: -0.7, slopes: [-25.1, -35.1, -39.9], hold: 47.5 },
+  { lip: 345.1, u: 0, run: 38, lipDeg: 22.1, half: 10.5, table: 7.8, knuckle: 37.2, landing: 113.0, approach: -15.4, flat: -4.5, slopes: [-24.2, -39.2, -50.4], hold: 79.5 },
+  { lip: 534.7, u: 0, run: 38, lipDeg: 23.9, half: 10.5, table: 12.1, knuckle: 42.1, landing: 111.2, approach: -14.2, flat: -4.2, slopes: [-21.6, -32.6, -46.8], hold: 75.6 },
+  { lip: 722.7, u: 0, run: 44, lipDeg: 27.4, half: 12.5, table: 10.6, knuckle: 49.5, landing: 84.8, approach: -15.6, flat: -4.4, slopes: [-24.1, -39.1, -46.0], hold: 63.6 },
 ];
 
 /** Pentes de la piste nue (sans les kickers). C'est ici que se règlent la vitesse et le rythme. */
 function baseKeys(): Array<[number, number]> {
   const k: Array<[number, number]> = [
     [S_MIN, -1], [6, -1.5],
-    [18, -25.5], [62, -23],
-    [104, -16.5], [146, -21.5], [188, -16.5], [250, -22.5],
-    [278, KICKERS[0].approach],
+    [18, -15.5], [62, -8.3],
+    [104, -9.0], [146, -11.1], [188, -7.8], [250, -55.0],
+    [KICKERS[0].lip - KICKERS[0].run - 4, KICKERS[0].approach],
   ];
   KICKERS.forEach((q, i) => {
     const kn = q.lip + q.knuckle, next = KICKERS[i + 1], [a, b, c] = q.slopes;
     k.push([q.lip - 8, q.approach], [q.lip + 6, q.flat], [kn - 7, q.flat], [kn + 9, a], [kn + 32, b], [kn + q.hold, c]);
     if (next) k.push([next.lip - next.run, next.approach]);
     // après le dernier saut : le mur, où l'on prend la vitesse de pointe
-    else k.push([kn + q.hold + 20, -34.3], [1012, -34.3], [1057, -7]);
+    else k.push([kn + q.hold + 20, -20.3], [920, -20.3], [1057, -7]);
   });
   k.push([FINISH_S + 30, -3], [FINISH_S + 90, 3], [FINISH_S + 150, 14], [S_MAX, 16]);
   return k;
 }
 
-const base = new Profile(slopeFromKeys(baseKeys()), S_MIN, S_MAX);
+const bareSlope = slopeFromKeys(baseKeys());
+const base = new Profile(bareSlope, S_MIN, S_MAX);
 const baseOrigin = base.y(START_S);
 /** Hauteur de la piste nue sur son axe. */
 export const baseHeight = (s: number) => base.y(s) - baseOrigin;
 
 /** Primitive de l'intensité de courbure de la face : entrée progressive, arc, puis 4 derniers mètres droits. */
 function kickerFace(k: BigKicker) {
-  const total = Math.tan(rad(k.lipDeg)) - Math.tan(rad(k.approach));
+  // lipDeg est l'angle réel de la neige au bord : la piste nue s'aplatit déjà sous la face
+  const total = Math.tan(rad(k.lipDeg)) - bareSlope(k.lip);
   const straight = 4, a = k.run - straight, ramp = a * 0.35, out = a * 0.12;
   const curv = (d: number) => {
     if (d <= 0 || d >= a) return 0;
@@ -75,16 +78,15 @@ const WALL = 1.7;
 const landingFade = new Profile((t) => smooth(0, 0.16, t) * smooth(1, 0.72, t), 0, 1, 0.01);
 const landingScale = 1 / landingFade.y(1);
 
-/** Hauteur ajoutée par les kickers sur leur axe : face, mur du lip, table, puis butte de réception. */
-function kickerRise(s: number) {
-  for (let i = 0; i < KICKERS.length; i++) {
-    const k = KICKERS[i], d = s - (k.lip - k.run), w = s - k.lip;
-    if (d <= 0 || w >= k.knuckle + k.landing) continue;
-    if (w <= 0) return faces[i].y(d);
-    const table = k.table * (1 - landingScale * landingFade.y(clamp((w - k.knuckle) / k.landing, 0, 1)));
-    return w < WALL ? lipRise[i] + (table - lipRise[i]) * (w / WALL) : table;
-  }
-  return 0;
+/** Hauteur ajoutée par un kicker sur son axe : face, mur du lip, table, puis butte de réception. */
+function kickerRise(i: number, s: number) {
+  const k = KICKERS[i], d = s - (k.lip - k.run), w = s - k.lip;
+  if (d <= 0 || w >= k.knuckle + k.landing) return 0;
+  if (w <= 0) return faces[i].y(d);
+  // juste derrière le lip, la table est toujours au moins 2 m plus bas que lui ; elle remonte ensuite vers la cassure
+  const dip = Math.max(0, k.table - lipRise[i] + 2) * (1 - smooth(WALL, k.knuckle, w));
+  const table = k.table * (1 - landingScale * landingFade.y(clamp((w - k.knuckle) / k.landing, 0, 1))) - dip;
+  return w < WALL ? lipRise[i] + (table - lipRise[i]) * (w / WALL) : table;
 }
 
 /** Décalage latéral de l'axe de la piste : un S large dans la forêt, droit ensuite. */
@@ -106,13 +108,14 @@ export function kickerHalf(k: Kicker, s: number) {
   return k.half + 5 * smooth(k.lip + 20, k.lip + k.knuckle + 20, s);
 }
 const flank = (k: Kicker, s: number) => 4.2 + 5 * smooth(k.lip + 20, k.lip + k.knuckle + 20, s);
-const kickerMask = (u: number, s: number) => {
-  for (const k of KICKERS)
-    if (s > k.lip - k.run && s < k.lip + k.knuckle + k.landing) {
-      const h = kickerHalf(k, s);
-      return 1 - smooth(h, h + flank(k, s), Math.abs(u));
-    }
-  return 0;
+/** Tous les kickers s'ajoutent : la fin d'une réception peut se fondre dans la face suivante, sans marche. */
+const kickers = (u: number, s: number) => {
+  let y = 0;
+  for (let i = 0; i < KICKERS.length; i++) {
+    const rise = kickerRise(i, s); if (!rise) continue;
+    const k = KICKERS[i], h = kickerHalf(k, s); y += rise * (1 - smooth(h, h + flank(k, s), Math.abs(u)));
+  }
+  return y;
 };
 
 /** Ondulations très légères du damage. Nulles sur les kickers et les réceptions, qui doivent rester lisses. */
@@ -138,10 +141,7 @@ function outside(u: number, s: number) {
 /** LA fonction de hauteur de Big Air. */
 export function height(x: number, z: number) {
   const s = -z, u = x - centerX(s);
-  let y = baseHeight(s) + rollers(u, s) + outside(u, s);
-  const m = kickerMask(u, s);
-  if (m > 0) y += m * kickerRise(s);
-  return y;
+  return baseHeight(s) + rollers(u, s) + outside(u, s) + kickers(u, s);
 }
 
 /** Bornes de dérivation qui ne traversent jamais un lip : la pente vue juste avant le bord est celle de la face. */
@@ -171,13 +171,29 @@ export function normalAt<T extends Vec3>(x: number, z: number, out: T) {
   return out;
 }
 
+/** Plaques de glace à l'ombre des virages, d'un seul côté : on peut toujours les éviter. */
+const PATCHES: readonly IcePatch[] = [{ s: 122, u: -8, ds: 15, du: 5 }, { s: 206, u: 9, ds: 17, du: 6 }, { s: 1012, u: -9, ds: 24, du: 6 }];
+/** Neige damée du matin ; tassée sur les lips et les réceptions ; poudreuse hors piste. */
+function surface(x: number, z: number, out: Snow) {
+  const s = -z, u = x - centerX(s), w = halfWidth(s);
+  Object.assign(out, GROOMED);
+  for (const k of KICKERS) if (s > k.lip - 10 && s < k.lip + k.knuckle + 90) blend(out, PACKED, 0.5 * smooth(k.half + 4, k.half, Math.abs(u)) * Math.max(smooth(k.lip - 10, k.lip - 4, s) * smooth(k.lip + 3, k.lip, s), smooth(k.knuckle + k.lip, k.knuckle + k.lip + 12, s) * smooth(k.knuckle + k.lip + 90, k.knuckle + k.lip + 60, s)));
+  for (const p of PATCHES) blend(out, ICE, iceAt(p, u, s));
+  return blend(out, POWDER, smooth(w - 0.3, w + 0.9, Math.abs(u)));
+}
+/** 0 … 1 : cœur d'une plaque, aux bords découpés */
+export function iceAt(p: IcePatch, u: number, s: number) {
+  const a = (u - p.u) / p.du, b = (s - p.s) / p.ds, d = a * a + b * b;
+  return d > 1.7 ? 0 : smooth(1, 0.72, Math.sqrt(d) + 0.16 * noise2(u * 0.7 + p.s, s * 0.35));
+}
+
 export const BIG_AIR: Course = {
   id: 'bigair', name: 'Big Air', altitude: 2920,
   start: { s: START_S, u: 0 }, finish: FINISH_S, sMin: S_MIN, sMax: S_MAX,
-  snow: { mu: 0.015, dragUp: 0.0013, dragTuck: 0.0008, dragAir: 0.0023 },
+  surface, ice: PATCHES, fence: 'filet',
   view: { size: [0.25, 0.215], low: [1.32, 2.3], drop: [0.4, 0.2] },
   kickers: KICKERS, rails: [],
-  powder: 1, spin: 1,
+  powder: 1,
   // le creux juste après l'arrivée : quelques centimètres d'eau, posés sur la même hauteur que la neige
   pond: { s: 1160, halfU: 13.5, halfS: 10, level: height(centerX(1160), -1160) + 0.1 },
   height, normalAt, baseHeight, centerX, halfWidth, netOffset, kickerHalf,

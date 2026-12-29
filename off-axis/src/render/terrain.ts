@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshStandardMaterial, Sphere, Vector3, Vector4, type Texture } from 'three';
+import { GROOMED } from '../course/surface.ts';
 import type { Course } from '../course/course.ts';
 import { GROUND_UV, weathered } from './atmosphere.ts';
 import { reflects } from './mirror.ts';
@@ -166,6 +167,15 @@ const COLOR = /* glsl */ `
   dye = max(dye, stripe(s - uFinish, .5) * (1. - step(hw - 1., au)));
   snow = mix(snow, vec3(.045, .16, .66), clamp(dye * broken, 0., .86));
   #endif
+  // plaque de glace : lisse, bleutée, veinée de blanc. Elle se voit d'assez loin pour l'éviter
+  ice = smoothstep(.25, .7, vIce + (fine.b - .5) * .35);
+  #ifdef PARK
+  const vec3 GLAZE = vec3(.42, .6, .74);
+  #else
+  const vec3 GLAZE = vec3(.16, .4, .62); // la lumière de l'aube est rose : il faut plus de bleu pour que la glace se lise
+  #endif
+  snow = mix(snow, GLAZE * (.82 + .5 * smoothstep(.45, .8, wide.b * .6 + fine.b * .4)), ice * .84);
+  groomed *= 1. - ice * .9;
   diffuseColor.rgb = snow;
 `;
 
@@ -174,7 +184,8 @@ const NORMAL = /* glsl */ `
     vec3 wn = normalize((vec4(normal, 0.) * viewMatrix).xyz);
     vec3 tx = normalize(vec3(1., 0., 0.) - wn * wn.x), ts = cross(wn, tx);
     vec2 c = (cord.xy * 2. - 1.) * groomed * .8;
-    vec2 p = (fine.xy * 2. - 1.) * mix(.5, .1, groomed) + (wide.xy * 2. - 1.) * mix(.55, .1, groomed);
+    vec2 p = ((fine.xy * 2. - 1.) * mix(.5, .1, groomed) + (wide.xy * 2. - 1.) * mix(.55, .1, groomed)) * (1. - ice * .8);
+    roughnessFactor = mix(roughnessFactor, .2, ice);
     p *= mix(1., .3, smoothstep(50., 240., farness)); // de loin, le motif se répéterait
     c.y -= seam * .25;
     c.y += chatter * .5 * groomed;
@@ -200,12 +211,12 @@ export function snowMaterial(course: Course, aniso: number) {
   CORD.value ??= corduroy(aniso);
   const m = new MeshStandardMaterial({ color: new Color(1, 1, 1), roughness: 0.78, metalness: 0 });
   return weathered(m, {
-    vertPars: 'attribute vec3 aSnow; varying vec2 vSnow; varying float vWorn;',
-    vertMain: 'vSnow = aSnow.xy; vWorn = aSnow.z;',
+    vertPars: 'attribute vec4 aSnow; varying vec2 vSnow; varying float vWorn; varying float vIce;',
+    vertMain: 'vSnow = aSnow.xy; vWorn = aSnow.z; vIce = aSnow.w;',
     fragPars: /* glsl */ `
       #define KICKS ${course.kickers.length}
       ${park ? '#define PARK\nuniform sampler2D uOld; vec2 carveN = vec2(0.);' : ''}
-      varying vec2 vSnow; varying float vWorn;
+      varying vec2 vSnow; varying float vWorn; varying float vIce; float ice = 0.;
       uniform sampler2D uCord, uPowder, uGround;
       uniform vec3 uLight;
       uniform float uPom;
@@ -263,11 +274,11 @@ export function thin(n: number, at: (i: number) => number, far: (a: number, b: n
 export function buildTerrain(course: Course, aniso: number) {
   const { centerX, halfWidth, height, normalAt } = course;
   const group = new Group(), cols = columns(course), all = rows(course), mat = snowMaterial(course, aniso);
-  const CHUNK = 56, n = new Vector3(), nc = cols.length;
+  const CHUNK = 56, under = { ...GROOMED }, n = new Vector3(), nc = cols.length;
   const lips = course.kickers.map((k) => k.lip);
   for (let a = 0; a < all.length - 1; a += CHUNK) {
     const rs = all.slice(a, a + CHUNK + 1);
-    const pos = new Float32Array(rs.length * nc * 3), nor = new Float32Array(rs.length * nc * 3), snow = new Float32Array(rs.length * nc * 3);
+    const pos = new Float32Array(rs.length * nc * 3), nor = new Float32Array(rs.length * nc * 3), snow = new Float32Array(rs.length * nc * 4);
     let p = 0, q = 0;
     for (const s of rs) {
       const c = centerX(s), hw = halfWidth(s);
@@ -277,8 +288,8 @@ export function buildTerrain(course: Course, aniso: number) {
         normalAt(x, lip ? -(s - 0.01) : -s, n);
         pos[p] = x; pos[p + 1] = y; pos[p + 2] = -s;
         nor[p] = n.x; nor[p + 1] = n.y; nor[p + 2] = n.z;
-        snow[q] = u; snow[q + 1] = hw; snow[q + 2] = wornAt(course, u, s);
-        p += 3; q += 3;
+        snow[q] = u; snow[q + 1] = hw; snow[q + 2] = wornAt(course, u, s); snow[q + 3] = course.surface(x, -s, under).ice;
+        p += 3; q += 4;
       }
     }
     const idx: number[] = [], ranges: Array<[number, number]> = [], nr = rs.length;
@@ -288,10 +299,10 @@ export function buildTerrain(course: Course, aniso: number) {
       if (!error) for (let i = 0; i < nr - 1; i++) for (let j = 0; j < nc - 1; j++) quad(i, i + 1, j, j + 1);
       else {
         const off = (a: number, b: number, k: number, t: number, m: (i: number) => number) => {
-          const A = m(a), B = m(b), K = m(k), mix = (v: Float32Array, c: number) => Math.abs(v[A * 3 + c] + (v[B * 3 + c] - v[A * 3 + c]) * t - v[K * 3 + c]);
+          const A = m(a), B = m(b), K = m(k), mix = (v: Float32Array, c: number, n = 3) => Math.abs(v[A * n + c] + (v[B * n + c] - v[A * n + c]) * t - v[K * n + c]);
           // hors piste, derrière la lisière, l'œil est bien moins exigeant
-          const away = Math.abs(snow[K * 3]), slack = away > 36 ? 5 : away > 17 ? 2 : 1;
-          return mix(pos, 1) > error * slack || mix(nor, 0) > bend * slack || mix(nor, 2) > bend * slack || mix(snow, 2) > bend * 3;
+          const away = Math.abs(snow[K * 4]), slack = away > 36 ? 5 : away > 17 ? 2 : 1;
+          return mix(pos, 1) > error * slack || mix(nor, 0) > bend * slack || mix(nor, 2) > bend * slack || mix(snow, 2, 4) > bend * 3 || mix(snow, 3, 4) > bend * 4;
         };
         const R = thin(nr, (i) => rs[i], (a, b, k, t) => { for (let j = 0; j < nc; j++) if (off(a, b, k, t, (i) => i * nc + j)) return true; return false; }, step);
         const C = thin(nc, (j) => cols[j], (a, b, k, t) => { for (const i of R) if (off(a, b, k, t, (j) => i * nc + j)) return true; return false; }, step * 3);
@@ -308,7 +319,7 @@ export function buildTerrain(course: Course, aniso: number) {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(pos, 3));
     g.setAttribute('normal', new BufferAttribute(nor, 3));
-    g.setAttribute('aSnow', new BufferAttribute(snow, 3));
+    g.setAttribute('aSnow', new BufferAttribute(snow, 4));
     g.setIndex(new BufferAttribute(new Uint16Array(idx), 1));
     g.setDrawRange(...ranges[0]);
     g.computeBoundingSphere();

@@ -6,9 +6,10 @@ import { BIG_AIR, KICKERS } from '../src/course/big-air.ts';
 import type { Course } from '../src/course/course.ts';
 import { centerX, SNOWPARK } from '../src/course/snowpark.ts';
 import type { Rail } from '../src/course/rail.ts';
+import type { AidLevel } from '../src/physics/constants.ts';
 import { SkierSim } from '../src/physics/skier.ts';
 
-export type Code = 'KeyA' | 'KeyD' | 'KeyW' | 'KeyS' | 'Space' | 'ArrowLeft' | 'ArrowRight' | 'ArrowDown';
+export type Code = 'KeyA' | 'KeyD' | 'KeyW' | 'KeyS' | 'Space' | 'ArrowLeft' | 'ArrowRight' | 'ArrowDown' | 'ShiftLeft' | 'KeyQ' | 'KeyE' | 'KeyF' | 'KeyR';
 type Handler = (e: Record<string, unknown>) => void;
 
 export class Rig {
@@ -24,9 +25,10 @@ export class Rig {
   /** heure de l'écran simulé, en ms */
   now = 1000;
 
-  constructor(hz = 60, course: Course = BIG_AIR) {
+  /** @param aid les tests des phases 2 et Snowpark décrivent une rotation lancée en l'air : c'est le mode Assisté */
+  constructor(hz = 60, course: Course = BIG_AIR, aid: AidLevel = 'assiste') {
     this.hz = hz;
-    this.sim = new SkierSim(course);
+    this.sim = new SkierSim(course); this.sim.aidLevel = aid;
     const el = () => ({ addEventListener: () => {}, style: {}, classList: { add: () => {}, remove: () => {} }, firstElementChild: { style: {} } }) as unknown as HTMLElement;
     vi.stubGlobal('addEventListener', (type: string, f: Handler) => { (this.on[type] ??= []).push(f); });
     vi.stubGlobal('requestAnimationFrame', (f: (now: number) => void) => { this.frame = f; return 1; });
@@ -77,7 +79,7 @@ export const rail = (id: string): Rail => SNOWPARK.rails.find((r) => r.id === id
 /** Snowpark : un pilote qui suit une ligne avec A et D, comme un joueur. */
 export class Park extends Rig {
   readonly line: number;
-  constructor(line: number, hz = 60) { super(hz, SNOWPARK); this.line = line; }
+  constructor(line: number, hz = 60, aid: AidLevel = 'assiste') { super(hz, SNOWPARK, aid); this.line = line; }
   /** suit la ligne, à `offset` mètres près, jusqu'à la condition */
   follow(done: (k: SkierSim) => boolean, offset = 0, max = 90) {
     let since = 0, tapUntil = 0;

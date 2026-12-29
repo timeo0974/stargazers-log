@@ -36,7 +36,7 @@ if (only !== 'doigt') {
   await browser.close();
 }
 if (only !== 'clavier') {
-  const { browser, page, errors } = await open(srv.url, { width: 390, height: 844, query: 'manual&ombres=1024', mobile: true });
+  const { browser, page, errors } = await open(srv.url, { width: 390, height: 844, query: 'aide=assiste&manual&ombres=1024', mobile: true });
   const cdp = await page.context().newCDPSession(page);
   // Chromium livre les mouvements du doigt à l'image suivante : on attend qu'ils soient arrivés à la page
   await page.evaluate(() => { window.vus = 0; addEventListener('pointermove', () => window.vus++); addEventListener('pointercancel', () => (window.annule = true)); });
@@ -108,6 +108,27 @@ if (only !== 'clavier') {
     await go(0.65); await touch('touchEnd');
     st = await state(page); while (!st.grounded) { await go(0.05); st = await state(page); }
     check(`doigt : schuss ${name}, puis glissé sur le côté`, st.landing.axis === 'spin' && st.landing.inverted === 0, `${st.landing.axis} ${st.landing.degrees.toFixed(0)}°, ${st.landing.result}`);
+  }
+  // Normal, réglé au doigt dans le menu : la rotation s'arme sur la neige, POP tenu, et se libère avec lui
+  await second('#pause');
+  for (let i = 0; i < 3 && !/Normal/.test(await page.locator('#aider').textContent()); i++) await page.tap('#aider');
+  await page.tap('#re'); await go(0.1);
+  for (const [axis, dx, dy, hold, turn] of [['spin', 55, 0, 0.05, 900], ['backflip', 0, 55, 0.05, 360], ['aucun', 55, 0, 0, 0]]) {
+    let st = await state(page); if (st.s > 5) { await second('#pause'); await page.tap('#re'); await go(0.1); st = await state(page); }
+    const eta = () => (LIPS[0] - st.s) / Math.max(-st.vz, 1), arm = axis !== 'aucun';
+    while (eta() > 1.1) { await go(eta() > 3 ? 0.25 : 1 / 60); st = await state(page); }
+    await points('touchStart', [[px, py, 2]]);
+    if (arm) { while (eta() > 0.75) { await go(1 / 60); st = await state(page); } await points('touchStart', [[px, py, 2], [110, 640, 1]]); await points('touchMove', [[px, py, 2], [110 + dx, 640 + dy, 1]]); }
+    while (eta() > 0.08) { await go(1 / 60); st = await state(page); }
+    const armed = Math.hypot(...Object.values(st.arm));
+    await points('touchEnd', arm ? [[px, py, 2]] : []); // « touchEnd » nomme le doigt qui se lève
+    while (st.grounded) { await go(1 / 60); st = await state(page); }
+    // sans élan armé, tenir le côté en l'air ne lance rien
+    if (!arm) { await go(0.1); await touch('touchStart', 110, 640); await touch('touchMove', 110 + dx, 640 + dy); await go(0.8); } else await go(hold);
+    await points('touchEnd', [[110 + dx, 640 + dy, 1]]);
+    st = await state(page); while (!st.grounded) { await go(0.05); st = await state(page); }
+    const l = st.landing;
+    check(`doigt, Normal : ${arm ? `${axis} armé sur la neige` : 'rien d’armé, rien ne tourne'}`, l.axis === axis && Math.abs(l.degrees - turn) < (arm ? 45 : 1) && (!arm || armed > 0.95) && l.result !== 'chute', `élan ${armed.toFixed(2)}, ${l.axis} ${l.degrees.toFixed(0)}°, ${l.result}`);
   }
   check('doigt jamais confisqué par le navigateur', !(await page.evaluate(() => window.annule)));
   check('page non défilée', await page.evaluate(() => scrollX === 0 && scrollY === 0 && document.documentElement.scrollWidth <= innerWidth));

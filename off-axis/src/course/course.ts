@@ -1,4 +1,5 @@
 import type { Rail } from './rail.ts';
+import type { IcePatch, Snow } from './surface.ts';
 
 export interface Vec3 { x: number; y: number; z: number }
 
@@ -24,13 +25,6 @@ export interface Kicker {
   pop?: number;
 }
 
-/** Frottements : la neige d'un park, molle et usée, freine bien plus que celle d'une piste de vitesse. */
-export interface Snow {
-  mu: number;
-  /** traînée / masse debout, en schuss, puis en l'air */
-  dragUp: number; dragTuck: number; dragAir: number;
-}
-
 /** Creux rempli d'eau de fonte : centre, demi-axes et niveau de l'eau. */
 export interface Pool { s: number; halfU: number; halfS: number; level: number }
 
@@ -49,11 +43,13 @@ export interface Course {
   finish: number;
   sMin: number;
   sMax: number;
-  snow: Snow;
+  /** neige sous un point : damée, glacée, poudreuse ou tassée, avec des passages progressifs */
+  surface(x: number, z: number, out: Snow): Snow;
+  ice: readonly IcePatch[];
+  /** bord de piste : filet qui retient, ou simple corde qui casse */
+  fence: 'filet' | 'corde';
   /** poudreuse soulevée : 1 = neige damée ferme de Big Air, plus = neige molle */
   powder: number;
-  /** vitesse de rotation en l'air : les petits sauts d'un park se tournent plus vite */
-  spin: number;
   kickers: readonly Kicker[];
   rails: readonly Rail[];
   pond?: Pool;

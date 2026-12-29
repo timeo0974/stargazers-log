@@ -1,6 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, NormalBlending, Points, ShaderMaterial } from 'three';
 import { clamp, rng, sat, smooth } from '../course/maths.ts';
-import { FALL } from '../physics/constants.ts';
 import type { SkierSim } from '../physics/skier.ts';
 import { air, AIR_FRAG, GROUND_UV } from './atmosphere.ts';
 import { inPond } from './pond.ts';
@@ -76,8 +75,9 @@ export class Spray {
   step(k: SkierSim, dt: number) {
     const r = this.r, speed = k.speed, { height, powder } = k.course, soft = powder > 1;
     if (k.grounded && speed > 2) {
-      const down = k.fall >= 0 && k.fall < FALL.slide, slide = down ? 0.55 : Math.abs(Math.sin(k.slip)), edge = smooth(0.2, 0.95, Math.abs(k.lean));
-      const force = sat((edge * 0.75 + slide * 1.5) * smooth(4, 26, speed)) * clamp(k.load, 0.3, 2.2);
+      const down = k.fall >= 0 && k.rise === 0 && k.pos.y < height(k.pos.x, k.pos.z) + 0.35, slide = down ? 0.55 : Math.abs(Math.sin(k.slip)), edge = smooth(0.2, 0.95, Math.abs(k.lean));
+      const snow = k.skis[0].snow, loose = 1 + 1.6 * snow.powder - 0.75 * snow.ice;
+      const force = sat((edge * 0.75 + slide * 1.5) * smooth(4, 26, speed)) * clamp(k.load, 0.3, 2.2) * loose;
       // dans la mare de l'arrivée, l'eau gicle en deux ailes
       const wet = inPond(k.course, k.pos) ? smooth(3, 16, speed) : 0;
       this.owed += (force * 420 * (soft ? 1.5 : 1) + smooth(12, 40, speed) * 26 + wet * 900) * dt;

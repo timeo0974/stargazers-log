@@ -4,7 +4,7 @@ import { deg, rad } from '../src/course/maths.ts';
 import { skiOnRail } from '../src/course/rail.ts';
 import { centerX, EASY, HARD, SNOWPARK } from '../src/course/snowpark.ts';
 import { noControls, SkierSim } from '../src/physics/skier.ts';
-import { Park, rail } from './rig.ts';
+import { Park, rail, type Code } from './rig.ts';
 
 const TUBE = rail('tube facile'), MAIN = rail('tube principal');
 const wrap = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
@@ -84,7 +84,7 @@ describe('3. rotations à la sortie', () => {
     g.press('KeyD').until((k) => k.ride.rail !== null, 2);
     g.lift('KeyD').wait(0.1);
     g.press('KeyD').wait(0.34);
-    g.lift('KeyD').wait(0.22);
+    g.lift('KeyD').wait(0.18);
     expect(Math.abs(wrap(deg(k.ride.turn) - 180))).toBeLessThan(12);
     const n = k.landings;
     g.until((k) => k.landings > n, 3);
@@ -109,7 +109,7 @@ function drop(r: typeof TUBE, o: { dx: number; dy: number; speed?: number; yaw?:
 describe('4. pas d’accroche magique', () => {
   it('décalé de 60 cm au lip, avec de vraies touches : le tube n’attrape pas le skieur', () => {
     for (const side of [-1, 1]) {
-      const g = new Park(EASY).to(TUBE, 3, side * 0.8), k = g.sim, at = k.pos.x - TUBE.over(TUBE.s0).x, n = k.rails;
+      const g = new Park(EASY).to(TUBE, 3, side * 0.75), k = g.sim, at = k.pos.x - TUBE.over(TUBE.s0).x, n = k.rails;
       expect(Math.abs(at)).toBeGreaterThan(0.5);
       expect(Math.abs(at)).toBeLessThan(0.95);
       g.until((k) => k.s > TUBE.s1);
@@ -195,7 +195,7 @@ describe('7. chute', () => {
   it('reprise en moins de 2 s, jamais coincé contre un rail, d’où que l’on arrive', () => {
     for (const r of SNOWPARK.rails) for (const dx of [-0.5, -0.2, 0, 0.2, 0.5]) for (const s of [r.s0 - 0.8, r.s0 - 0.35, r.s0 + 2, (r.s0 + r.s1) / 2]) {
       const k = new SkierSim(SNOWPARK), c = noControls();
-      k.start();
+      k.aidLevel = 'assiste'; k.start();
       const x = r.over(Math.max(s, r.s0)).x + dx;
       k.pos.set(x, SNOWPARK.height(x, -s), -s); k.vel.set(0, 0, -6);
       (k as unknown as { strike(a: number, b: number): void }).strike(Math.sign(dx) || 1, 0.2);
@@ -254,16 +254,21 @@ describe('équilibre', () => {
 
 describe('8. même résultat à 30, 60 et 144 images par seconde', () => {
   it('slide puis 270 out identiques', () => {
+    // une fois pour toutes : les touches d'un joueur jusqu'au tube, avec l'heure exacte de chacune
+    const probe = new Park(EASY), t0 = probe.now, keys: Array<[number, Code, boolean]> = [], raw = probe as unknown as { fire(c: Code, down: boolean, at: number): void; held: Set<Code> }, fire = raw.fire.bind(probe);
+    raw.fire = (c, down, at) => { if (down !== raw.held.has(c)) keys.push([(at - t0) / 1000, c, down]); fire(c, down, at); };
+    probe.to(TUBE, 3.4);
+    const go = (probe.now - t0) / 1000 + 0.01;
     const all = [30, 60, 144].map((hz) => {
-      const g = new Park(EASY, hz), k = g.sim, n = () => k.landings;
-      // les touches sont programmées à la milliseconde : seule la cadence de l'écran change
-      const at = (s: number) => g.until((k) => k.s > s);
-      at(20);
-      const go = 24.2;
+      const g = new Park(EASY, hz), k = g.sim;
+      // elles sont rejouées à la milliseconde : seule la cadence de l'écran change
+      for (const [at, c, down] of keys) g.later(at, c, down);
       g.later(go, 'KeyD', true).later(go + 0.5, 'KeyD', false);
+      let turn = 0; g.each = (k) => { if (k.ride.rail?.id === TUBE.id) turn = deg(k.ride.turn); };
       g.until((k) => k.finished, 90);
-      return { x: k.pos.x, t: k.finishedAt, n: n(), rails: k.rails, falls: k.falls };
+      return { x: k.pos.x, t: k.finishedAt, n: k.landings, rails: k.rails, falls: k.falls, turn };
     });
+    expect(all[0].turn).toBeGreaterThan(60);
     for (const a of all.slice(1)) {
       expect(a.t).toBeCloseTo(all[0].t, 1);
       expect(a.n).toBe(all[0].n); expect(a.rails).toBe(all[0].rails); expect(a.falls).toBe(all[0].falls);

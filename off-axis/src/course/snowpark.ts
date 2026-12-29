@@ -2,6 +2,8 @@ import type { Course, Kicker, Vec3 } from './course.ts';
 import { noise2, rad, sat, smooth } from './maths.ts';
 import { Profile, slopeFromKeys } from './profile.ts';
 import { Rail } from './rail.ts';
+import { iceAt } from './big-air.ts';
+import { blend, GROOMED, ICE, PACKED, POWDER, type IcePatch, type Snow } from './surface.ts';
 
 /** SNOWPARK : 700 m, neuf modules, deux lignes côte à côte. Facile à droite, difficile à gauche. */
 const START_S = 0, FINISH_S = 700, S_MIN = -70, S_MAX = 840;
@@ -39,10 +41,10 @@ export const BUMPS = [{ s: 126, half: 12, h: 1.25 }, { s: 398, half: 10.5, h: 0.
 
 /** Pentes de la piste nue, en degrés. */
 const KEYS: ReadonlyArray<readonly [number, number]> = [
-  [S_MIN, -1], [5, -1.5], [15, -15], [36, -12], [50, -7], [68, -6], [77, -10], [90, -9.5], [106, -8], [146, -8], [172, -6.5], [191, -5.5],
-  [200, -12.5], [212, -12.5], [228, -8], [242, -6.5], [262, -5.5], [274, -16.5], [288, -16.5], [304, -8.5], [326, -7], [343, -6.5], [353, -10.5], [368, -10.5], [384, -8], [434, -8],
-  [456, -6.5], [465, -6.5], [476, -12.5], [490, -12], [504, -8], [518, -6.5], [533, -6.5], [541, -10], [556, -10.5], [574, -10], [584, -7], [608, -5.5],
-  [619, -21], [648, -26], [666, -12], [690, -6], [FINISH_S + 20, -3], [FINISH_S + 60, 4], [FINISH_S + 100, 13], [S_MAX, 15],
+  [S_MIN, -1], [5, -1.5], [15, -15], [36, -12], [50, -7], [68, -6], [77, -10.5], [90, -10], [106, -8.6], [146, -8.6], [172, -7.4], [191, -5.8],
+  [200, -13.5], [212, -13.5], [228, -9], [242, -7.4], [262, -5.8], [274, -17.5], [288, -17.5], [304, -9.4], [326, -7.6], [343, -6.8], [353, -10.4], [368, -10.4], [384, -8], [434, -8],
+  [456, -6.8], [465, -6.7], [476, -12.8], [490, -12.3], [504, -8.4], [518, -6.6], [533, -6.6], [541, -10.2], [556, -10.7], [574, -10.2], [584, -7.2], [608, -5.8],
+  [619, -21.5], [648, -26.5], [666, -12], [690, -6], [FINISH_S + 20, -3], [FINISH_S + 60, 4], [FINISH_S + 100, 13], [S_MAX, 15],
 ];
 const base = new Profile(slopeFromKeys(KEYS), S_MIN, S_MAX, 0.25);
 const origin = base.y(START_S);
@@ -158,12 +160,22 @@ export const RAILS: readonly Rail[] = [
   rail('box large', 'box', true, RAMPS[3], 9, [-5, -7], 0.16, 0.75), rail('box arquée', 'box', false, RAMPS[3], 9.5, [1, -13], 0.12, 0.28),
 ];
 
+/** Plaques lustrées par les passages, entre deux modules, au milieu : les deux lignes passent à côté. */
+const PATCHES: readonly IcePatch[] = [{ s: 158, u: 0, ds: 12, du: 2.1 }, { s: 312, u: 0.5, ds: 11, du: 2 }, { s: 654, u: -6, ds: 16, du: 3 }];
+/** Fin de journée : neige tassée partout, encore un peu damée au départ, poudreuse au bord. */
+function surface(x: number, z: number, out: Snow) {
+  const s = -z, u = x - centerX(s), w = halfWidth(s);
+  Object.assign(out, PACKED);
+  blend(out, GROOMED, smooth(26, 10, s));
+  for (const p of PATCHES) blend(out, ICE, iceAt(p, u, s));
+  return blend(out, POWDER, smooth(w - 0.3, w + 0.9, Math.abs(u)));
+}
+
 export const SNOWPARK: Course = {
   id: 'snowpark', name: 'Snowpark', altitude: 2140,
   start: { s: START_S, u: EASY }, finish: FINISH_S, sMin: S_MIN, sMax: S_MAX,
-  // neige de fin de journée : molle, usée, elle freine. La vitesse se règle presque toute seule entre 35 et 65 km/h
-  snow: { mu: 0.035, dragUp: 0.006, dragTuck: 0.0036, dragAir: 0.0036 },
-  powder: 2, spin: 1.25,
+  surface, ice: PATCHES, fence: 'corde',
+  powder: 2,
   // plus haute que sur Big Air : le module suivant reste visible par-dessus le skieur
   view: { size: [0.205, 0.19], low: [2.75, 2.9], drop: [0.02, 0.04] },
   kickers: PARK_KICKERS, rails: RAILS,

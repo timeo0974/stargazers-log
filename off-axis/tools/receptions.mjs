@@ -4,7 +4,7 @@ import { LIPS, open, serve, state } from './pilot.mjs';
 
 const out = process.argv[2] ?? '.tmp/recep'; fs.mkdirSync(out, { recursive: true });
 const srv = await serve();
-const { browser, page, errors } = await open(srv.url, { width: 960, height: 540, scale: 1, query: 'manual&ombres=1024' });
+const { browser, page, errors } = await open(srv.url, { width: 960, height: 540, scale: 1, query: 'aide=assiste&manual&ombres=1024' });
 const go = (t) => page.evaluate((x) => window.offaxis.advance(x), t), F = 1 / 60;
 await page.keyboard.press('Enter');
 /** vrille tenue `hold` s après l'envol, puis images aux instants donnés après le contact */
