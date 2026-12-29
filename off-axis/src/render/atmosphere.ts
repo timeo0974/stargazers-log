@@ -1,0 +1,198 @@
+import {
+  BackSide, Color, DirectionalLight, HemisphereLight, Mesh, ShaderChunk, ShaderMaterial, SphereGeometry, Vector3, Vector4,
+  type IUniform, type Material, type Scene, type Texture, Matrix4, Vector2,
+} from 'three';
+import { S_MAX, S_MIN } from '../course/course.ts';
+import { rad } from '../course/maths.ts';
+
+/** Direction vers un astre : azimut mesuré depuis l'axe de la piste, positif vers la gauche. */
+const skyDir = (azimuth: number, elevation: number) =>
+  new Vector3(-Math.sin(rad(azimuth)) * Math.cos(rad(elevation)), Math.sin(rad(elevation)), -Math.cos(rad(azimuth)) * Math.cos(rad(elevation)));
+
+export interface Mood {
+  name: string;
+  /** soleil visible dans le ciel */
+  sun: Vector3;
+  /** direction d'éclairage, un peu plus latérale que le soleil visible : les stries de la neige se lisent mieux */
+  light: Vector3;
+  lightColor: Color; lightPower: number;
+  skyLight: Color; groundLight: Color; skyPower: number;
+  zenith: Color; mid: Color; horizon: Color; glow: Color; disc: number;
+  fogCool: Color; fogWarm: Color;
+  /** densité uniforme, densité de fond de vallée, altitude de la mer de brume, épaisseur */
+  fog: Vector4;
+  exposure: number;
+}
+
+export const DAWN: Mood = {
+  name: 'Lever de soleil',
+  sun: skyDir(35, 10),
+  light: skyDir(56, 17),
+  lightColor: new Color(1.0, 0.5, 0.29), lightPower: 7.4,
+  skyLight: new Color(0.17, 0.29, 0.92), groundLight: new Color(0.3, 0.24, 0.5), skyPower: 1.55,
+  zenith: new Color(0.07, 0.1, 0.36), mid: new Color(0.3, 0.27, 0.6), horizon: new Color(0.98, 0.5, 0.4),
+  glow: new Color(1.0, 0.56, 0.28), disc: 6,
+  fogCool: new Color(0.3, 0.31, 0.62), fogWarm: new Color(1.05, 0.58, 0.42),
+  fog: new Vector4(0.00015, 0.0011, -430, 95),
+  exposure: 0.86,
+};
+
+export const air = {
+  uSun: { value: new Vector3() }, uFogCool: { value: new Color() }, uFogWarm: { value: new Color() }, uFog: { value: new Vector4() },
+  uZenith: { value: new Color() }, uMid: { value: new Color() }, uHorizon: { value: new Color() }, uGlow: { value: new Color() }, uDisc: { value: 1 },
+  uShadeMap: { value: null as Texture | null }, uShadeMat: { value: new Matrix4() }, uShadeSpan: { value: new Vector2(1, 1) }, uShadeDepth: { value: 1 },
+  uGround: { value: null as Texture | null },
+  uTime: { value: 0 },
+} satisfies Record<string, IUniform>;
+
+export const AIR_VERT = /* glsl */ `varying vec3 vWPos;`;
+export const AIR_VERT_MAIN = /* glsl */ `vWPos = transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition;`;
+export const AIR_FRAG = /* glsl */ `
+varying vec3 vWPos;
+uniform vec3 uSun, uFogCool, uFogWarm;
+uniform vec4 uFog;
+vec3 throughAir(vec3 col, vec3 wpos) {
+  vec3 d = wpos - cameraPosition;
+  float D = length(d);
+  float a = max((cameraPosition.y - uFog.z) / uFog.w, -2.2), b = max((wpos.y - uFog.z) / uFog.w, -2.2);
+  float dy = b - a;
+  float e = abs(dy) < 1e-3 ? exp(-a) : (exp(-a) - exp(-b)) / dy;
+  float f = 1. - exp(-D * (uFog.x + uFog.y * e));
+  float s = pow(max(dot(d / D, uSun) * .5 + .5, 0.), 7.);
+  return mix(col, mix(uFogCool, uFogWarm, s), f);
+}`;
+/** Ombre portée du décor fixe sur les objets, lue dans la carte de profondeur unique (rayon de flou en mètres). */
+export const SHADE_FRAG = /* glsl */ `
+uniform highp sampler2D uShadeMap;
+uniform mat4 uShadeMat;
+uniform vec2 uShadeSpan;
+uniform float uShadeDepth;
+float sunShade(vec3 wpos, float soft) {
+  vec4 c = uShadeMat * vec4(wpos, 1.);
+  if (c.x < 0. || c.x > 1. || c.y < 0. || c.y > 1.) return 1.;
+  float z = c.z - 1.1 / uShadeDepth, s = 0.;
+  for (int i = 0; i < SHADE_TAPS; i++) {
+    float f = (float(i) + .5) / float(SHADE_TAPS), t = float(i) * 2.39996;
+    s += step(z, texture2D(uShadeMap, c.xy + vec2(cos(t), sin(t)) * sqrt(f) * soft / uShadeSpan).r);
+  }
+  return s / float(SHADE_TAPS);
+}`;
+
+/**
+ * Lumière au sol : une texture dépliée le long de la piste, calculée une fois avec un vrai flou de pénombre.
+ * Les colonnes sont serrées au centre et s'écartent vers la forêt.
+ */
+export const GROUND_UV = /* glsl */ `
+vec2 groundUv(float u, float s) {
+  return vec2(sign(u) * (1. - exp(-abs(u) / 52.)) * .5 + .5, (s - ${S_MIN.toFixed(1)}) / ${(S_MAX - S_MIN).toFixed(1)});
+}`;
+
+export interface PatchOptions {
+  /** morceaux insérés dans le shader */
+  vertPars?: string; vertMain?: string; fragPars?: string;
+  /** après le calcul de la couleur diffuse */
+  color?: string;
+  /** après le calcul de la normale (variable `normal`, espace caméra) */
+  normal?: string;
+  uniforms?: Record<string, IUniform>;
+  /** reçoit les ombres du décor fixe : rayon de flou en mètres, 0 pour s'en passer */
+  shade?: number;
+  taps?: number;
+  /** expression GLSL d'éclairage direct, à la place de la lecture d'ombre (la neige lit sa texture précalculée) */
+  lit?: string;
+}
+
+/** Donne à un matériau standard la brume et les ombres du jeu. */
+export function weathered<T extends Material>(m: T, o: PatchOptions = {}): T {
+  const shade = o.shade ?? 0;
+  Object.assign(m, { fog: false });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, air, o.uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\n${AIR_VERT}\n${o.vertPars ?? ''}`)
+      .replace('#include <fog_vertex>', `${AIR_VERT_MAIN}\n${o.vertMain ?? ''}`);
+    let f = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\n${AIR_FRAG}\n${shade > 0 ? `#define SHADE_TAPS ${o.taps ?? 6}\n${SHADE_FRAG}` : ''}\n${o.fragPars ?? ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color ?? ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal ?? ''}`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\ngl_FragColor.rgb = throughAir(gl_FragColor.rgb, vWPos);`);
+    const lit = o.lit ?? (shade > 0 ? `sunShade(vWPos, ${shade.toFixed(2)})` : '');
+    if (lit)
+      f = f.replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace(
+        'getDirectionalLightInfo( directionalLight, directLight );',
+        `getDirectionalLightInfo( directionalLight, directLight );
+         directLight.color *= ${lit};`,
+      ));
+    sh.fragmentShader = f;
+  };
+  m.customProgramCacheKey = () => JSON.stringify([o.vertPars, o.vertMain, o.fragPars, o.color, o.normal, shade, o.taps, o.lit]);
+  return m;
+}
+
+const SKY_FRAG = /* glsl */ `
+varying vec3 vDir;
+uniform vec3 uSun, uZenith, uMid, uHorizon, uGlow, uFogCool, uFogWarm;
+uniform float uDisc;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a * n(p); p = p * 2.03 + 11.7; a *= .5; } return v; }
+void main() {
+  vec3 d = normalize(vDir);
+  float y = max(d.y, 0.);
+  float toSun = max(dot(d, uSun) * .5 + .5, 0.);
+  vec3 low = mix(uFogCool, uFogWarm, pow(toSun, 7.));
+  vec3 col = mix(mix(uHorizon, uFogCool, .55 * (1. - pow(toSun, 3.))), uMid, smoothstep(.02, .3, y));
+  col = mix(col, uZenith, smoothstep(.16, .85, y));
+  col = mix(low, col, smoothstep(-.02, .11, d.y));
+  // voile de nuages étirés, plus dense près du soleil
+  vec2 p = d.xz / (d.y + .16);
+  float c = smoothstep(.42, .86, fbm(p * vec2(.55, 1.5) + 3.1));
+  float band = smoothstep(.0, .12, d.y) * (1. - smoothstep(.35, .8, d.y));
+  col = mix(col, mix(uMid * 1.25, uGlow * 1.05, pow(toSun, 5.)), c * band * .6);
+  // soleil voilé : disque adouci et large halo
+  float a = acos(clamp(dot(d, uSun), -1., 1.));
+  float veil = 1. - .55 * c;
+  col += uGlow * (exp(-a * a * 900.) * uDisc * veil + exp(-a * 9.) * .85 + exp(-a * 2.6) * .22);
+  gl_FragColor = vec4(col, 1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+export class Atmosphere {
+  readonly sun = new DirectionalLight();
+  readonly hemi = new HemisphereLight();
+  readonly sky: Mesh;
+  mood: Mood = DAWN;
+
+  constructor(scene: Scene) {
+    this.sky = new Mesh(new SphereGeometry(1, 48, 24), new ShaderMaterial({
+      side: BackSide, depthWrite: false, depthTest: false, uniforms: air,
+      vertexShader: /* glsl */ `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position.z = gl_Position.w * .99999; }`,
+      fragmentShader: SKY_FRAG,
+    }));
+    this.sky.frustumCulled = false;
+    this.sky.renderOrder = -10;
+    // l'ombre dynamique ne couvre que le skieur : petite, donc nette
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    const c = this.sun.shadow.camera;
+    c.left = c.bottom = -4.5; c.right = c.top = 4.5; c.near = 1; c.far = 260;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.radius = 2.5;
+    scene.add(this.sky, this.hemi, this.sun, this.sun.target);
+  }
+
+  set(m: Mood) {
+    this.mood = m;
+    air.uSun.value.copy(m.sun); air.uFog.value.copy(m.fog); air.uDisc.value = m.disc;
+    for (const [u, c] of [['uFogCool', m.fogCool], ['uFogWarm', m.fogWarm], ['uZenith', m.zenith], ['uMid', m.mid], ['uHorizon', m.horizon], ['uGlow', m.glow]] as const)
+      air[u].value.copy(c);
+    this.sun.color.copy(m.lightColor); this.sun.intensity = m.lightPower;
+    this.hemi.color.copy(m.skyLight); this.hemi.groundColor.copy(m.groundLight); this.hemi.intensity = m.skyPower;
+  }
+
+  follow(p: Vector3) {
+    this.sun.target.position.copy(p);
+    this.sun.position.copy(p).addScaledVector(this.mood.light, 60);
+  }
+}
