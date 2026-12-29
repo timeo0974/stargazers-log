@@ -1,12 +1,11 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import { height } from '../course/course.ts';
+import { BIG_AIR } from '../course/big-air.ts';
+import type { Course } from '../course/course.ts';
 import { clamp, damp, lerp, noise2, rad, sat, smooth, wrapAngle } from '../course/maths.ts';
 import type { Snapshot } from '../physics/view.ts';
 
 /** Taille du skieur en position normale de glisse, genoux fléchis, casque compris. */
 const TALL = 1.6;
-/** Part de la hauteur d'écran occupée par le skieur : au sol, puis en l'air. */
-const SIZE_GROUND = 0.25, SIZE_AIR = 0.215;
 
 /**
  * Caméra de poursuite. Elle suit la trajectoire, jamais l'orientation du skieur :
@@ -16,6 +15,7 @@ export class ChaseCamera {
   readonly cam = new PerspectiveCamera(60, 1, 0.12, 12000);
   /** réglage d'accessibilité : 0 supprime vibrations et chocs */
   shake = 1;
+  course: Course;
   private dir = 0;
   private pitch = 0;
   private dist = 6;
@@ -25,11 +25,14 @@ export class ChaseCamera {
   private bump = 0;
   private bumpVel = 0;
   private side = 0;
+  private rail = 0;
   private roll = 0;
   private t = 0;
   private seen = 0;
   private readonly at = new Vector3();
   private readonly focus = new Vector3();
+
+  constructor(course: Course = BIG_AIR) { this.course = course; }
 
   get distance() { return this.dist; }
   get verticalFov() { return this.fov; }
@@ -42,10 +45,10 @@ export class ChaseCamera {
   /** Place la caméra d'un coup, sans transition (départ, recommencer). */
   snap(v: Snapshot) {
     this.dir = v.yaw;
-    this.pitch = Math.atan2(height(v.pos.x + Math.sin(v.yaw) * 6, v.pos.z - Math.cos(v.yaw) * 6) - v.pos.y, 6) * 0.5;
-    this.air = this.rise = this.bump = this.bumpVel = this.side = this.roll = 0;
+    this.pitch = Math.atan2(this.course.height(v.pos.x + Math.sin(v.yaw) * 6, v.pos.z - Math.cos(v.yaw) * 6) - v.pos.y, 6) * 0.5;
+    this.air = this.rise = this.bump = this.bumpVel = this.side = this.roll = this.rail = 0;
     this.fov = this.baseFov(0);
-    this.dist = this.distanceFor(SIZE_GROUND, this.fov);
+    this.dist = this.distanceFor(this.course.view.size[0], this.fov);
     for (let i = 0; i < 90; i++) this.update(v, 1 / 60, 0, 0);
   }
 
@@ -75,7 +78,7 @@ export class ChaseCamera {
 
     // --- champ de vision et recul
     this.fov = damp(this.fov, this.baseFov(speed) + 3 * a, 0.35, dt);
-    this.dist = damp(this.dist, this.distanceFor(lerp(SIZE_GROUND, SIZE_AIR, a), this.fov), 0.18, dt);
+    this.dist = damp(this.dist, this.distanceFor(lerp(...this.course.view.size, a), this.fov), 0.18, dt);
 
     // --- choc de réception : un ressort vertical bref et borné
     if (landings !== this.seen) {
@@ -87,10 +90,13 @@ export class ChaseCamera {
 
     const sinD = Math.sin(this.dir), cosD = Math.cos(this.dir);
     // en virage, le skieur glisse un peu vers le bord de l'image et l'horizon penche à peine
-    this.side = damp(this.side, -Math.sin(v.lean) * 0.55, 0.22, dt);
+    // sur un rail, la caméra se décale vers l'intérieur de la piste : on voit le tube et les skis en travers
+    this.rail = damp(this.rail, v.rail, 0.3, dt);
+    const aside = this.rail > 0.01 ? -Math.sign(v.pos.x - this.course.centerX(-v.pos.z)) * 1.15 * this.rail : 0;
+    this.side = damp(this.side, -Math.sin(v.lean) * 0.55 + aside, 0.22, dt);
     this.roll = damp(this.roll, -v.lean * 0.055, 0.2, dt);
 
-    const back = Math.cos(this.pitch) * this.dist, low = lerp(1.32, 2.3, a);
+    const back = Math.cos(this.pitch) * this.dist, low = lerp(...this.course.view.low, a) + 0.25 * this.rail;
     const c = this.cam.position;
     c.set(
       v.pos.x - sinD * back + cosD * this.side,
@@ -101,17 +107,17 @@ export class ChaseCamera {
     let need = 0;
     for (const f of [0, 0.35, 0.7]) {
       const x = lerp(c.x, v.pos.x, f), z = lerp(c.z, v.pos.z, f), y = lerp(c.y, v.pos.y + 1, f);
-      need = Math.max(need, (height(x, z) + lerp(0.95, 0.35, f) - y) / (1 - f));
+      need = Math.max(need, (this.course.height(x, z) + lerp(0.95, 0.35, f) - y) / (1 - f));
     }
     this.rise = need > this.rise ? damp(this.rise, need, 0.04, dt) : damp(this.rise, need, 0.25, dt);
-    c.y = Math.max(c.y + this.rise, height(c.x, c.z) + 0.7) + this.bump;
+    c.y = Math.max(c.y + this.rise, this.course.height(c.x, c.z) + 0.7) + this.bump;
 
     // --- cadrage : le skieur au tiers bas de l'image, la suite de la piste au-dessus
     this.focus.set(v.pos.x, v.pos.y + lerp(0.9, 1.0, a), v.pos.z);
     const dx = this.focus.x - c.x, dy = this.focus.y - c.y, dz = this.focus.z - c.z;
     const seenAt = Math.atan2(dy, Math.hypot(dx, dz));
     const half = rad(this.fov) / 2, tall = smooth(1.15, 0.6, this.cam.aspect);
-    const drop = Math.atan(Math.tan(half) * lerp(lerp(0.4, 0.34, tall), 0.2, a));
+    const drop = Math.atan(Math.tan(half) * lerp(this.course.view.drop[0] * lerp(1, 0.85, tall), this.course.view.drop[1], a));
     const tilt = clamp(seenAt + drop, rad(-58), rad(30));
     this.at.set(sinD * Math.cos(tilt), Math.sin(tilt), -cosD * Math.cos(tilt));
 

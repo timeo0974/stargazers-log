@@ -1,7 +1,8 @@
 /** Lance le vrai jeu dans Chromium et le pilote avec de vraies touches de clavier. */
 import { createRequire } from 'node:module';
 import { preview } from 'vite';
-import { KICKERS } from '../src/course/course.ts';
+import { KICKERS } from '../src/course/big-air.ts';
+import { centerX as parkX, EASY, HARD } from '../src/course/snowpark.ts';
 export const LIPS = KICKERS.map((k) => k.lip);
 const { chromium } = createRequire('/')('playwright');
 
@@ -42,5 +43,19 @@ export function driver(page, { tuck = true } = {}) {
       await set('KeyW', tuck && !near && st.grounded);
     },
     async release() { for (const c of [...held]) await set(c, false); },
+  };
+}
+
+/** Pilote du Snowpark : suit la ligne facile ou difficile avec de vraies touches A et D. */
+export function park(page, easy = true, { tuck = false } = {}) {
+  const d = driver(page), line = easy ? EASY : HARD;
+  return {
+    ...d,
+    async steer(st, offset = 0) {
+      if (!st.grounded) { await d.set('KeyD', false); await d.set('KeyA', false); return; }
+      const v = Math.hypot(st.vx, st.vz), ahead = 3 + v * 0.55, want = Math.atan2(parkX(st.s + ahead) + line + offset - st.x, ahead), dir = v > 1 ? Math.atan2(st.vx, -st.vz) : 0, e = want - dir - st.lean * 0.12;
+      await d.set('KeyD', e > 0.03); await d.set('KeyA', e < -0.03);
+      await d.set('KeyW', tuck);
+    },
   };
 }

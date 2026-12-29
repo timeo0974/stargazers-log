@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { centerX, height, KICKERS } from '../src/course/course.ts';
+import { BIG_AIR, centerX, height, KICKERS } from '../src/course/big-air.ts';
 import { Governor, LEVELS } from '../src/render/quality.ts';
-import { inPond, POND, pondLevel } from '../src/render/pond.ts';
+import { inPond as wet } from '../src/render/pond.ts';
+
+const POND = BIG_AIR.pond!, pondLevel = POND.level, inPond = (p: { x: number; y: number; z: number }) => wet(BIG_AIR, p);
 
 const run = (g: Governor, ms: number, seconds: number) => { let n = 0; for (let t = 0; t < seconds * 1000; t += ms) if (g.sample(ms)) n++; return n; };
 

@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
-import { centerX, height, netOffset, S_MAX } from '../course/course.ts';
+import type { Course } from '../course/course.ts';
 import { noise2, rng } from '../course/maths.ts';
 import { weathered } from './atmosphere.ts';
 import { CAST_LAYER, castsNear } from './cascades.ts';
@@ -63,10 +63,11 @@ function fir(tiers: number, sides: number, seed: number) {
 export interface TreeSpot { x: number; y: number; z: number; h: number; w: number; a: number; kind: number }
 
 /** Forêt déterministe : dense en haut, plus ouverte autour des kickers, jamais dans les filets. */
-export function plantForest(count: number): TreeSpot[] {
+export function plantForest(course: Course, count: number): TreeSpot[] {
+  const { centerX, height, netOffset } = course;
   const r = rng(2920), spots: TreeSpot[] = [], cell = 3.4, taken = new Set<string>();
   for (let tries = 0; spots.length < count && tries < count * 14; tries++) {
-    const s = -64 + r() * (S_MAX + 50), left = r() < 0.56;
+    const s = -64 + r() * (course.sMax + 50), left = r() < 0.56;
     const gap = 3.2 + 3 * r();
     const o = gap + Math.pow(r(), 1.75) * (left ? 175 : 130);
     const u = (left ? -1 : 1) * (netOffset(s) + o);
@@ -91,9 +92,9 @@ export class Forest {
   private readonly lots: Lot[] = [];
   private readonly nearRange: number;
 
-  constructor(count: number, nearRange: number) {
+  constructor(course: Course, count: number, nearRange: number) {
     this.nearRange = nearRange;
-    const spots = plantForest(count);
+    const spots = plantForest(course, count);
     const mat = weathered(new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), {
       shade: 0.3, taps: 2,
       // translucidité : à contre-jour, le soleil traverse les aiguilles (vert doré) et un peu la neige des branches (rose)

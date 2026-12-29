@@ -1,5 +1,4 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Mesh, MeshStandardMaterial, Vector3 } from 'three';
-import { height, normalAt } from '../course/course.ts';
 import { clamp } from '../course/maths.ts';
 import { FALL } from '../physics/constants.ts';
 import type { SkierSim } from '../physics/skier.ts';
@@ -74,7 +73,7 @@ export class Tracks {
     if (!k.grounded) { this.joined = false; return; }
     if (k.speed < 0.4 || this.n >= MAX) return;
     if (this.joined && this.last.distanceToSquared(k.pos) < STEP * STEP) return;
-    const course = Math.atan2(k.vel.x, -k.vel.z), rx = Math.cos(course), rz = Math.sin(course), { nn } = this;
+    const course = Math.atan2(k.vel.x, -k.vel.z), rx = Math.cos(course), rz = Math.sin(course), { nn } = this, { height, normalAt } = k.course;
     // à terre, c'est le corps couché qui creuse : deux larges sillons qui se touchent
     const down = k.fall >= 0 && k.fall < FALL.slide;
     const slide = down ? 0.8 : Math.abs(Math.sin(k.slip)), edge = Math.abs(k.lean), base = this.n * 4;

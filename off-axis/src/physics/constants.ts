@@ -6,13 +6,6 @@ export const DT = 1 / HZ;
 export const G = 9.81;
 
 export const GLIDE = {
-  /** frottement neige-ski */
-  mu: 0.015,
-  /** traînée / masse, debout */
-  dragUp: 0.0013,
-  /** traînée / masse, en schuss */
-  dragTuck: 0.0008,
-  dragAir: 0.0023,
   /** au-delà de cette charge (en g), impossible de rester groupé : la face d'un kicker redresse le skieur */
   openLoad: 1.45,
   /** relance en pas de patineur à basse vitesse (m/s², puis seuil en m/s) */
@@ -62,6 +55,8 @@ export const LEGS = {
   /** Espace maintenu */
   press: 0.92,
   group: 0.86,
+  /** sur un rail : jambes fléchies, prêtes à amortir */
+  slide: 0.46,
   /** jambes presque tendues juste avant de toucher */
   reach: 0.14,
 } as const;
@@ -144,3 +139,40 @@ export const LAND = {
 } as const;
 
 export const FALL = { tip: 0.36, slide: 1.12, total: 1.62, keep: 0.8, mu: 0.8, minSpeed: 9 } as const;
+
+/** Glisse sur les rails, tubes et boxes. */
+export const RAIL = {
+  /** accroche : écart latéral maximal à l'axe, et enfoncement toléré à l'entrée (m) */
+  catch: 0.35,
+  sink: 0.03,
+  /** aide à l'alignement sur la rampe : écart rattrapé (m) et poussée latérale maximale (m/s²), facile puis difficile */
+  guide: [0.55, 0.4],
+  lead: [1.7, 0.8],
+  /** largeur des jambes de part et d'autre, et allonge des skis quand ils sont en travers */
+  leg: 0.16,
+  ski: 0.62,
+  mu: 0.018,
+  drag: 0.003,
+  /** au-delà de cette durée, une touche ne rattrape plus l'équilibre : elle tourne les skis (s) */
+  tap: 0.17,
+  turn: rad(270),
+  snap: rad(460),
+  /** vrille en l'air après une sortie */
+  spin: rad(305),
+  /** quart de tour en l'air, avant de toucher le rail : ce sont les jambes qui tournent, pas tout le corps */
+  seek: rad(620),
+  /** balancement pris par mètre de décalage à l'accroche */
+  lever: 0.7,
+  push: rad(420),
+  lost: rad(38),
+  /** rappel (positif = le corps part), amortissement, petites secousses */
+  easy: { pull: -9, damp: 4.5, wobble: rad(26) },
+  hard: { pull: 7, damp: 0.7, wobble: rad(34) },
+  /** sortie avec Espace (m/s), et écart latéral pour dégager le tube */
+  pop: 3.2,
+  aside: 1.5,
+  /** choc de côté : au-delà de cette vitesse latérale, c'est la chute (m/s) */
+  bump: 1.9,
+  /** corps trop penché pour tenir sur un rail */
+  lean: rad(45),
+} as const;

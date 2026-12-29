@@ -59,3 +59,28 @@ export function visor(color: number) {
     uniforms: { uTint: { value: new Color(color) }, uTint2: { value: new Color(0.75, 0.2, 0.95) } },
   });
 }
+
+/** Acier peint à rayures en hélice, verni : le rouge brille, l'argent renvoie le ciel et la neige. uv = (tour, mètres). */
+export function stripedSteel(a: Color, b: Color, pitch: number) {
+  return weathered(new MeshStandardMaterial({ roughness: 0.3, metalness: 0.25 }), {
+    shade: 0.3, taps: 4,
+    vertPars: 'varying vec2 vTube;', vertMain: 'vTube = uv;',
+    fragPars: `${REFLECT}\nvarying vec2 vTube; uniform vec3 uA, uB; uniform float uPitch; float bare = 0.;`,
+    color: /* glsl */ `
+      {
+        float f = vTube.y / uPitch + vTube.x, d = abs(fract(f) - .5) * 2., aa = fwidth(vTube.y / uPitch) * 1.5 + .004;
+        bare = smoothstep(.5 - aa, .5 + aa, d);
+        // rayures d'usure le long du dessus, là où passent les carres
+        float worn = smoothstep(.93, 1., max(cos(vTube.x * 6.2832), 0.)) * (.5 + .5 * sin(vTube.y * 61.) * sin(vTube.y * 23.7));
+        diffuseColor.rgb = mix(mix(uA, uB, bare), uB * .8, worn * .3);
+      }`,
+    after: /* glsl */ `
+      {
+        float nv = clamp(dot(normal, geometryViewDir), 0., 1.);
+        vec3 seen = mirrored(geometryViewDir, normal, mix(.12, .24, bare));
+        outgoingLight = mix(outgoingLight, outgoingLight * .38 + seen * uB * .72, bare * .8);
+        outgoingLight = mix(outgoingLight, seen, fresnel(.05, nv) * (1. - bare * .5));
+      }`,
+    uniforms: { uA: { value: a }, uB: { value: b }, uPitch: { value: pitch } },
+  });
+}

@@ -1,5 +1,5 @@
 /** Big Air au chiffre près : temps en l'air, distance et choc des 3 kickers, avec et sans W, avec et sans pop. `node tools/mesure.ts > tests/big-air.json` */
-import { KICKERS } from '../src/course/course.ts';
+import { KICKERS } from '../src/course/big-air.ts';
 import { noControls, SkierSim } from '../src/physics/skier.ts';
 
 export function measure() {

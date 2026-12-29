@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { lerp, wrapAngle } from '../course/maths.ts';
 import type { SkierSim } from './skier.ts';
 
-const NUM = ['lean', 'crouch', 'tuck', 'skid', 'load', 'charge', 'group', 'phiRate', 'psiRate', 'tip'] as const;
+const NUM = ['lean', 'crouch', 'tuck', 'skid', 'load', 'charge', 'group', 'phiRate', 'psiRate', 'tip', 'ready', 'sway'] as const;
 
 const _x = new Vector3();
 
@@ -23,6 +23,8 @@ export class Snapshot {
   /** sens de vrille demandé */
   spin = 0;
   back = false; flip = false;
+  /** sur un rail : 1, angle des skis, balancement, rayon et demi-largeur du rail. `ready` : prêt à monter dessus. `cross` : skis encore en travers après la sortie */
+  rail = 0; turn = 0; sway = 0; ready = 0; tube = 0.3; flat = 0; aim = false;
   /** temps depuis le début de la chute, ou -1 */
   fall = -1;
 
@@ -35,6 +37,10 @@ export class Snapshot {
     this.group = up ? r.group : 0; this.phiRate = up ? r.phiRate : 0; this.psiRate = up ? r.psiRate : 0; this.spin = up ? r.want : 0; this.flip = up && r.flipping;
     this.tip = up ? r.phiRate * _x.set(1, 0, 0).applyQuaternion(k.q).dot(r.dir) : 0;
     this.ttl = up ? k.ttl : 9;
+    const d = k.ride.rail ?? k.aim;
+    this.rail = k.ride.rail ? 1 : 0; this.aim = !!k.aim; this.turn = k.ride.rail ? k.ride.turn : up ? r.facing : 0; this.sway = k.ride.sway; this.ready = k.ready;
+    if (d) { this.tube = d.radius; this.flat = d.half; }
+    if (this.rail) this.air = 0;
     return this;
   }
   copy(o: Snapshot) { return this.mix(o, o, 0); }
@@ -48,6 +54,7 @@ export class Snapshot {
     this.slip = a.slip + wrapAngle(b.slip - a.slip) * t;
     for (const k of NUM) this[k] = lerp(a[k], b[k], t);
     this.air = b.air === 0 ? 0 : lerp(a.air, b.air, t);
+    this.rail = b.rail; this.aim = b.aim; this.tube = b.tube; this.flat = b.flat; this.turn = Math.abs(b.turn - a.turn) < 1 ? lerp(a.turn, b.turn, t) : b.turn;
     this.ttl = b.ttl; this.spin = b.spin; this.back = b.back; this.flip = b.flip; this.fall = b.fall;
     return this;
   }

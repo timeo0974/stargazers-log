@@ -1,7 +1,8 @@
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, Color, CylinderGeometry, Group, LatheGeometry, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, Vector2, Vector3,
 } from 'three';
-import { clamp, damp, lerp, rad, sat, smooth } from '../course/maths.ts';
+import { clamp, damp, lerp, rad, sat, smooth, wrapAngle } from '../course/maths.ts';
+import { skiOnRail, type Rail } from '../course/rail.ts';
 import type { Snapshot } from '../physics/view.ts';
 import { weathered } from './atmosphere.ts';
 import { castsNear } from './cascades.ts';
@@ -72,6 +73,9 @@ export class SkierModel {
   private fling = 0;
   private charged = 0;
   private limp = 0;
+  /** glissade sur un rail, puis bras ouverts avant et après */
+  private slide = 0;
+  private spread = 0;
   private over = 0;
   private overSide = 1;
   private readonly helmet = new Group();
@@ -134,6 +138,26 @@ export class SkierModel {
     castsNear(this.root);
   }
 
+  /**
+   * Écart réel, dans le monde, entre la semelle de chaque ski dessiné et la surface du rail : le plus petit le long du ski.
+   * Négatif : le ski entre dans le tube. Mesuré sur le modèle affiché, pas sur la physique.
+   */
+  gaps(r: Rail) {
+    this.root.updateMatrixWorld(true);
+    return this.skis.map((ski) => {
+      let least = 9;
+      for (let i = -14; i <= 14; i++) for (const e of [-0.045, 0, 0.045]) {
+        const p = V().set(e, 0, i * 0.05).applyMatrix4(ski.matrixWorld), t = r.along(-p.z);
+        if (t < -0.02 || t > r.length + 0.02) continue;
+        const o = V(), d = V();
+        r.at(t, o, d);
+        const right = V().set(-d.z, 0, d.x).normalize(), up = V().crossVectors(right, d), q = p.sub(o), x = q.dot(right), y = q.dot(up);
+        least = Math.min(least, r.kind === 'box' ? (Math.abs(x) < r.half ? y : 9) : Math.hypot(x, y + r.radius) - r.radius);
+      }
+      return least;
+    });
+  }
+
   private span(name: string, a: Vector3, b: Vector3) {
     const m = this.parts[name], d = V().subVectors(b, a), l = d.length();
     m.position.copy(a);
@@ -148,7 +172,7 @@ export class SkierModel {
     this.air = damp(this.air, v.air > 0.08 ? 1 : 0, v.air > 0 ? 0.16 : 0.07, dt);
     this.lag = damp(this.lag, lean, 0.09, dt);
     this.breathe += dt;
-    const { root } = this, a = this.air, tuck = v.tuck * (1 - a);
+    const ride = this.slide, { root } = this, a = this.air * (1 - ride), tuck = v.tuck * (1 - a);
     // --- intentions de saut
     const spin = clamp(v.psiRate / rad(260), -1, 1);
     this.wind = damp(this.wind, v.spin ? v.spin * Math.max(Math.abs(spin), 0.75) : spin * 0.7, 0.09, dt);
@@ -157,6 +181,10 @@ export class SkierModel {
     if (v.charge === 0 && this.charged > 0.15) this.fling = this.charged;
     this.charged = v.charge;
     this.fling = damp(this.fling, 0, 0.3, dt);
+    // --- rail : les skis se calent sur le tube juste avant le contact
+    const arriving = v.aim && v.air > 0 ? smooth(0.16, 0.03, v.ttl) : 0;
+    this.slide = damp(this.slide, Math.max(v.rail, arriving), v.rail || arriving ? 0.022 : 0.1, dt);
+    this.spread = damp(this.spread, Math.max(v.rail, v.ready * 0.85, v.aim ? 1 : 0), 0.09, dt);
     this.limp = damp(this.limp, v.fall >= 0 && v.fall < 1.15 ? 1 : 0, 0.1, dt);
     if (Math.abs(this.over) < 0.05) this.overSide = lean > 0 ? -1 : 1;
     this.over = damp(this.over, v.back && v.air === 0 && v.fall < 0 ? 1 : 0, 0.14, dt);
@@ -174,7 +202,13 @@ export class SkierModel {
       const side = i === 0 ? -1 : 1, inner = Math.max(0, side * l);
       const edge = clamp(lean * 0.95, -0.95, 0.95) + v.skid * 0.42 * -Math.sign(v.slip || 1) * m;
       ski.position.set(side * stance, 0.004 + 0.045 * Math.abs(Math.sin(edge)) + cross * (i === 0 ? 0.075 : 0), -0.16 * inner + 0.05 * Math.max(0, -side * l) + side * 0.05 * a - side * 0.05 * cross);
-      ski.rotation.set(a * (0.05 + side * 0.035) + 0.1 * g, a * side * lerp(-0.06, 0.2, cross) + limp * side * -0.22, -edge + cross * side * 0.1);
+      if (ride > 0.001) {
+        // posé sur la surface réelle du rail : la même fonction que le test des 3 cm
+        const on = skiOnRail({ kind: v.flat ? 'box' : 'tube', radius: v.tube, half: v.flat }, v.turn, side);
+        ski.position.lerp(V().set(side * on.stance, on.height + 0.002, 0), ride);
+        ski.userData.roll = -on.roll * Math.cos(v.turn) * ride;
+      } else ski.userData.roll = 0;
+      ski.rotation.set(a * (0.05 + side * 0.035) + 0.1 * g, a * side * lerp(-0.06, 0.2, cross) + limp * side * -0.22, -edge * (1 - ride) + cross * side * 0.1 + ski.userData.roll);
       feet.push(V().set(0, ANKLE, 0.03).applyEuler(ski.rotation).add(ski.position));
     });
 
@@ -187,11 +221,22 @@ export class SkierModel {
       // les épaules partent avant les skis ; en switch elles s'ouvrent vers l'aval
       - wind * a * 0.62 + this.over * this.overSide * 0.5;
     const hip = V().set(Math.sin(roll) * H, Math.cos(roll) * H, back);
+    // sur le rail, tout le corps balance de part et d'autre du tube, dans le repère des skis
+    const tc = Math.cos(v.turn), ts = Math.sin(v.turn), sway = v.sway * ride, w = wrapAngle(v.turn), aw = Math.abs(w), sw = Math.sign(w) || 1;
+    if (ride > 0.001) {
+      hip.x += tc * Math.sin(sway) * H; hip.z -= ts * Math.sin(sway) * H; hip.y *= Math.cos(sway);
+      // un peu en arrière sur la jambe amont, comme quand on se retient de basculer vers le bas
+      hip.addScaledVector(V().set(-ts, 0, -tc), -0.05 * ride);
+    }
+    // le buste regarde le bas de la piste, quel que soit l'angle des skis
+    const face = sw * (aw < 1.75 ? aw * 0.78 : lerp(1.36, 0.6, (aw - 1.75) / 1.4)) * ride, gaze = sw * Math.min(aw * 0.94, 1.42) * ride;
     const pitch = lerp(lerp(0.3, 0.85, sit), 1.2, tuck) + 0.16 * a + 0.2 * press - 0.34 * fling - 0.2 * open - 0.3 * this.tip * a - 0.2 * this.over;
     const tilt = this.lag * 0.62 + wind * a * 0.16;
     this.torso.position.copy(hip).add(V().set(Math.sin(tilt) * 0.07, Math.cos(tilt) * 0.09, 0));
+    const lurch = new Quaternion().setFromAxisAngle(V().set(-ts, 0, -tc), sway * 0.55);
     const q = new Quaternion().setFromAxisAngle(V().set(0, 0, 1), -tilt)
-      .multiply(new Quaternion().setFromAxisAngle(UP, twist))
+      .premultiply(lurch)
+      .multiply(new Quaternion().setFromAxisAngle(UP, twist + face))
       .multiply(new Quaternion().setFromAxisAngle(V().set(1, 0, 0), -pitch));
     this.torso.quaternion.copy(q);
     const at = (x: number, y: number, z: number) => V().set(x, y, z).applyQuaternion(q).add(this.torso.position);
@@ -201,7 +246,7 @@ export class SkierModel {
     // --- tête : au sol le regard reste sur la piste ; en l'air il précède la rotation, puis cherche la réception
     const neck = at(0, 0.6, -0.02);
     const look = new Quaternion().setFromAxisAngle(V().set(0, 0, 1), -this.lag * 0.32 - wind * a * 0.12)
-      .multiply(new Quaternion().setFromAxisAngle(UP, twist * 0.9 - steer * 0.2 * (1 - a) - wind * a * 0.62 + this.over * this.overSide * 1.05))
+      .multiply(new Quaternion().setFromAxisAngle(UP, twist * 0.9 + gaze - steer * 0.2 * (1 - a) - wind * a * 0.62 + this.over * this.overSide * 1.05))
       .multiply(new Quaternion().setFromAxisAngle(V().set(1, 0, 0), -lerp(0.12, 0.3, tuck) + 0.62 * this.tip * a - 0.28 * open - 0.15 * g * (1 - this.flip) + 0.12 * press));
     this.helmet.quaternion.copy(look);
     this.helmet.position.copy(neck).add(V().set(0, 0.125, -0.035 - 0.05 * tuck).applyQuaternion(look));
@@ -231,6 +276,14 @@ export class SkierModel {
       h.lerp(lead ? V().set(side * 0.36, 0.1, 0.2) : V().set(side * -0.06, 0.24, -0.32), w * 0.9);
       h.lerp(V().set(side * 0.62, 0.36, -0.14), open * 0.75);
       h.lerp(V().set(side * 0.5, 0.62 - 0.2 * i, 0.05), limp * 0.8);
+      // rail : bras écartés et asymétriques. L'un monte à hauteur d'épaule, l'autre reste bas ; le balancement les fait battre
+      const arms = this.spread * (1 - limp);
+      if (arms > 0.01) {
+        const front = ride > 0.3 ? (side * -sw > 0 ? 1 : 0) : i, flat = 1 - smooth(0.5, 1.2, aw) * ride;
+        const wideOpen = front ? V().set(side * lerp(0.56, 0.56, flat), lerp(0.4, 0.3, flat), lerp(-0.12, -0.24, flat)) : V().set(side * 0.6, lerp(0.13, 0.24, flat), lerp(-0.1, -0.12, flat));
+        wideOpen.y += side * clamp(-sway * tc * 1.1, -0.3, 0.3) + 0.035 * Math.sin(this.breathe * 9 + i * 2);
+        h.lerp(wideOpen, arms * (1 - 0.6 * press));
+      }
       h.y -= 0.12 * sat(v.load - 1.4) * (1 - tuck) * (1 - press);
       // les mains suivent le buste, mais moins penchées que lui
       const hq = q.clone().slerp(new Quaternion().setFromAxisAngle(UP, twist), 0.55 * (1 - 0.7 * Math.max(g, w)));

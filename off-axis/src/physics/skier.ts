@@ -1,8 +1,11 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { centerX, FINISH_S, height, KICKERS, netOffset, normalAt, START_S } from '../course/course.ts';
+import { BIG_AIR } from '../course/big-air.ts';
+import type { Course } from '../course/course.ts';
+import type { Rail } from '../course/rail.ts';
 import { clamp, damp, lerp, rad, sat, smooth, wrapAngle } from '../course/maths.ts';
 import { AirRotation, noKeys, type AirKeys, type Axis } from './air.ts';
-import { AIR, CARVE, DT, FALL, G, GLIDE, LAND, LEGS, POP, SKID, STICK } from './constants.ts';
+import { AIR, CARVE, DT, FALL, G, GLIDE, LAND, LEGS, POP, RAIL, SKID, STICK } from './constants.ts';
+import { RailRide } from './ride.ts';
 
 export interface Controls {
   /** -1 gauche … +1 droite */
@@ -63,10 +66,27 @@ export interface JumpInfo {
   inverted: number;
   aided: number;
   pop: PopInfo;
+  /** rail quitté juste avant ce saut */
+  rail: RailInfo | null;
+}
+
+export interface RailInfo {
+  id: string;
+  /** durée et longueur de la glissade */
+  time: number;
+  length: number;
+  /** angle des skis une fois posés, puis à la sortie (radians) */
+  on: number;
+  off: number;
+  /** rotation entre la sortie et la neige, signée */
+  out: number;
+  popped: boolean;
+  end: 'bout' | 'pop' | 'chute' | '';
 }
 
 const _n = new Vector3(), _f = new Vector3(), _r = new Vector3(), _a = new Vector3(), _p = new Vector3(), _w = new Vector3(), _d = new Vector3(), _h = new Vector3();
-const _m = new Matrix4(), _q = new Quaternion(), ONE = new Quaternion();
+const _m = new Matrix4(), _q = new Quaternion(), _w4 = new Quaternion(), ONE = new Quaternion();
+const STILL = noKeys();
 
 /**
  * Le skieur vu par la physique : un point de contact, une orientation de skis et une inclinaison.
@@ -85,6 +105,20 @@ export class SkierSim {
   /** décalage des pieds par rapport à `pos`, non nul pendant une bascule ou une chute */
   readonly offset = new Vector3();
   readonly rot = new AirRotation();
+  readonly ride = new RailRide();
+  /** rail visé par la trajectoire en cours, et dernier rail glissé */
+  aim: Rail | null = null;
+  lastRail: RailInfo | null = null;
+  /** accroches, chocs contre un rail */
+  rails = 0;
+  railHits = 0;
+  /** rail qu'on vient de quitter : il ne raccroche pas */
+  private left: Rail | null = null;
+  private readonly was = new Vector3();
+  private jumpFree = true;
+  private jumping = false;
+  /** 0 … 1 : face à un rail, genoux fléchis et bras qui s'ouvrent */
+  ready = 0;
   /** aide à la réception */
   assist = true;
   /** compression, 0 … 1 */
@@ -139,17 +173,20 @@ export class SkierSim {
   private apexY = 0;
   private takeoffKicker = -1;
 
-  constructor() { this.reset(); }
+  /** piste chargée : on en change avec `use` */
+  course: Course;
+  constructor(course: Course = BIG_AIR) { this.course = course; this.reset(); }
+  use(course: Course) { this.course = course; this.reset(); }
 
   get speed() { return this.vel.length(); }
   get s() { return -this.pos.z; }
   get finished() { return this.finishedAt >= 0; }
 
   reset() {
-    const x = centerX(START_S), z = -START_S;
-    this.pos.set(x, height(x, z), z);
+    const c = this.course, x = c.centerX(c.start.s) + c.start.u, z = -c.start.s;
+    this.pos.set(x, c.height(x, z), z);
     this.vel.set(0, 0, 0);
-    normalAt(x, z, this.normal);
+    c.normalAt(x, z, this.normal);
     this.yaw = this.lean = this.leanVel = this.skid = this.tuck = this.crouchVel = this.airTime = this.slip = 0;
     this.crouch = LEGS.stand;
     this.skidSide = 1;
@@ -166,7 +203,8 @@ export class SkierSim {
     this.charge = this.ttl = this.slide = this.scrub = this.look = this.upFor = 0;
     this.fall = -1;
     this.pop = noPop();
-    this.rot.reset();
+    this.rot.reset(); this.ride.reset();
+    this.aim = this.left = this.lastRail = null; this.rails = this.railHits = this.ready = 0;
     this.settle.identity();
     this.offset.set(0, 0, 0);
     this.stand(this.q);
@@ -192,30 +230,35 @@ export class SkierSim {
     if (!this.running) { this.legs(LEGS.stand); this.stand(this.q); return; }
     this.time += DT;
     this.upFor = c.air.front || c.air.up ? this.upFor + DT : 0;
-    if (!this.finished && this.s >= FINISH_S) this.finishedAt = this.time;
+    const { finish } = this.course;
+    if (!this.finished && this.s >= finish) this.finishedAt = this.time;
 
     // Après la ligne, le skieur s'arrête tout seul en dérapage.
-    const auto = this.finished && this.s > FINISH_S + 14;
+    const auto = this.finished && this.s > finish + 14;
     const brake = auto ? 1 : c.brake;
-    const steer = auto ? clamp((centerX(this.s) - this.pos.x) * 0.05, -0.6, 0.6) : c.steer;
+    const steer = auto ? clamp((this.course.centerX(this.s) - this.pos.x) * 0.05, -0.6, 0.6) : c.steer;
     const wantTuck = auto || brake > 0.1 ? 0 : c.tuck;
     this.tuck = damp(this.tuck, wantTuck, wantTuck > this.tuck ? 0.22 : 0.14, DT);
 
+    this.was.copy(this.pos);
+    this.jumping = c.jump;
     if (this.fall >= 0) this.tumble();
+    else if (this.ride.rail) this.slideRail(c);
     else if (this.grounded) {
       this.press(c, auto);
       if (this.grounded) this.ground(steer, brake, c.air);
     } else this.air(c.air);
 
+    if (this.course.rails.length && !this.ride.rail) this.fend();
     this.nets();
     this.maxSpeed = Math.max(this.maxSpeed, this.speed);
   }
 
   /** Temps avant le lip du kicker que l'on est en train de monter, ou Infinity. */
   private timeToLip() {
-    const s = this.s, u = Math.abs(this.pos.x - centerX(s)), v = -this.vel.z;
+    const s = this.s, u = this.pos.x - this.course.centerX(s), v = -this.vel.z;
     if (v < 3) return Infinity;
-    const k = KICKERS.find((q) => s > q.lip - q.run - 15 && s < q.lip && u < q.half + 3);
+    const k = this.course.kickers.find((q) => s > q.lip - q.run - 15 && s < q.lip && Math.abs(u - q.u) < q.half + 3);
     return k ? (k.lip - s) / v : Infinity;
   }
 
@@ -241,7 +284,10 @@ export class SkierSim {
   }
 
   private ground(steer: number, brake: number, keys: AirKeys) {
-    const { pos, vel, normal: n } = this;
+    // à la dernière foulée devant un rail, A et D préparent la rotation au lieu de carver
+    if (steer && this.onRamp(0.32)) steer *= 0.1;
+    this.ready = this.course.rails.length ? damp(this.ready, this.onRamp(0.65) ? 1 : 0, 0.12, DT) : 0;
+    const { pos, vel, normal: n, course: { snow } } = this;
     const speed = vel.length();
     const support = Math.max(this.load, 0.15) * G;
 
@@ -285,9 +331,9 @@ export class SkierSim {
     _a.set(0, -G, 0);
     if (speed > 1e-3) {
       const open = sat((this.load - GLIDE.openLoad) / 0.7);
-      const drag = lerp(GLIDE.dragUp, GLIDE.dragTuck, this.tuck * (1 - open));
+      const drag = lerp(snow.dragUp, snow.dragTuck, this.tuck * (1 - open));
       const side = Math.sin(this.slip);
-      const mu = GLIDE.mu + SKID.mu * this.skid * side * side + CARVE.plow * (this.lean / CARVE.maxLean) ** 2;
+      const mu = snow.mu + SKID.mu * this.skid * side * side + CARVE.plow * (this.lean / CARVE.maxLean) ** 2;
       const slow = Math.min(drag * speed * speed + mu * support, speed / DT);
       _a.addScaledVector(vel, -slow / speed);
       // carres : elles ramènent la vitesse dans l'axe des skis, dans la limite de l'accroche (pas pendant un dérapage de réception, qui dévierait la trajectoire)
@@ -300,6 +346,7 @@ export class SkierSim {
         _a.z += Math.sin(course) * lat;
       }
     }
+    if (this.assist && Math.abs(steer) < 0.1) _a.x += this.guide();
     if (this.push > 0) {
       this.push -= DT;
       // deux poussées de bâtons, pas une fusée
@@ -322,18 +369,18 @@ export class SkierSim {
     const free = pos.y + vel.y * DT;
     pos.x += vel.x * DT;
     pos.z += vel.z * DT;
-    const snow = height(pos.x, pos.z);
-    normalAt(pos.x, pos.z, _n);
+    const floor = this.course.height(pos.x, pos.z);
+    this.course.normalAt(pos.x, pos.z, _n);
     const vn = vel.dot(_n);
     const support2 = -vn / DT;
 
-    if (support2 < -STICK && free > snow) {
+    if (support2 < -STICK && free > floor) {
       // le sol se dérobe : décollage sur la tangente exacte, sans rien ajouter
       pos.y = free;
       this.leave(keys, false);
       return;
     }
-    pos.y = snow;
+    pos.y = floor;
     // la neige tourne la vitesse sans la voler : seule la gravité perpendiculaire est absorbée
     const turned = vn - before + G * _n.y * DT;
     vel.addScaledVector(_n, -vn);
@@ -341,7 +388,7 @@ export class SkierSim {
     if (tangent > 1e-3) vel.multiplyScalar(Math.sqrt(tangent * tangent + Math.min(turned * turned, 0.35)) / tangent);
     n.copy(_n);
     this.load = damp(this.load, clamp(support2 / G, 0, 7), 0.02, DT);
-    this.legs(lerp(lerp(LEGS.stand, LEGS.tuck, this.tuck) + (LEGS.brake - LEGS.stand) * this.skid, LEGS.press, smooth(0, 0.7, this.charge)));
+    this.legs(lerp(lerp(LEGS.stand, LEGS.tuck, this.tuck) + (LEGS.brake - LEGS.stand) * this.skid + (LEGS.slide + 0.12 - LEGS.stand) * this.ready * (1 - this.tuck), LEGS.press, smooth(0, 0.7, this.charge)));
     this.settle.slerp(ONE, 1 - Math.exp(-DT / 0.1));
     this.stand(this.q).premultiply(this.settle);
     this.offset.multiplyScalar(Math.exp(-DT / 0.07));
@@ -349,9 +396,26 @@ export class SkierSim {
 
   /** Côté par lequel contourner la face où l'on est arrêté (-1 ou 1), ou 0 s'il n'y a pas de face. */
   private wayAround() {
-    const s = this.s, u = this.pos.x - centerX(s);
-    const face = KICKERS.some((k) => s > k.lip - k.run && s < k.lip && Math.abs(u) < k.half + 5);
-    return face && this.normal.z > 0.02 ? (u < 0 ? -1 : 1) : 0;
+    const s = this.s, u = this.pos.x - this.course.centerX(s);
+    const face = this.course.kickers.find((k) => s > k.lip - k.run && s < k.lip && Math.abs(u - k.u) < k.half + 5);
+    return face && this.normal.z > 0.02 ? (u < face.u ? -1 : 1) : 0;
+  }
+
+  /** Face à un rail, presque aligné et sans touche : une légère dérive finit de centrer les skis. Elle ne rattrape jamais plus d'un demi-mètre. */
+  private guide() {
+    if (!this.course.rails.length || this.vel.z > -4) return 0;
+    const s = this.s, r = this.course.rails.find((r) => s < r.s0 && s > r.s0 + this.vel.z * 1.5 && Math.abs(this.pos.x - r.over(r.s0).x) < 2);
+    if (!r) return 0;
+    const t = (r.s0 - s) / -this.vel.z, dx = this.pos.x - r.over(r.s0).x, miss = dx + this.vel.x * t, k = r.easy ? 0 : 1;
+    if (Math.abs(miss) > RAIL.guide[k] + r.half) return 0;
+    return clamp(-dx * 5 - this.vel.x * 3.4, -RAIL.lead[k], RAIL.lead[k]);
+  }
+
+  /** Sur la rampe d'un rail, bien en face, à moins de `ahead` secondes du lip. */
+  private onRamp(ahead: number) {
+    if (!this.course.rails.length || this.vel.z > -2) return false;
+    const s = this.s, near = this.course.rails.find((r) => s < r.s0 && s > r.s0 - 0.6 + this.vel.z * ahead);
+    return !!near && Math.abs(this.pos.x + (this.vel.x * (near.s0 - s)) / -this.vel.z - near.over(near.s0).x) < RAIL.catch + near.half;
   }
 
   private leave(keys: AirKeys, hop: boolean) {
@@ -361,33 +425,46 @@ export class SkierSim {
     this.takeoffSpeed = this.vel.length();
     this.apexY = this.pos.y;
     const s = this.s;
-    this.takeoffKicker = KICKERS.findIndex((k) => s >= k.lip - 1 && s < k.lip + 2 && Math.abs(this.pos.x - centerX(s)) < k.half + 3);
+    this.takeoffKicker = this.course.kickers.findIndex((k) => s >= k.lip - 1 && s < k.lip + 2 && Math.abs(this.pos.x - this.course.centerX(s) - k.u) < k.half + 3);
     if (this.takeoffKicker >= 0) {
       // encore comprimé au lip : la détente part toute seule, mais faiblement
       if (this.charge > 0) this.pop = { kind: 'trop tard', strength: POP.late * this.charge, charge: this.charge, timing: 0 };
       // le pop, et lui seul, ajoute de la vitesse. Sans Espace, il vaut zéro : on part sur la tangente du lip
-      if (this.pop.strength > 0) { this.vel.addScaledVector(this.normal, POP.speed * this.pop.strength); this.crouchVel -= 4 * this.pop.strength; }
+      if (this.pop.strength > 0) { this.vel.addScaledVector(this.normal, POP.speed * this.pop.strength * (this.course.kickers[this.takeoffKicker].pop ?? 1)); this.crouchVel -= 4 * this.pop.strength; }
     } else if (!hop) this.pop = noPop();
     this.charge = 0;
     this.slide = 0;
     this.fromSwitch = this.switch;
     this.predict();
     const big = this.takeoffKicker >= 0 || this.ttl > AIR.bigAir;
-    this.rot.start(this.q, this.vel, keys, 1 + POP.spin * (this.takeoffKicker >= 0 ? this.pop.strength : 0), big || hop, big, this.upFor > 0 && this.upFor <= AIR.fresh);
+    this.rot.start(this.q, this.vel, keys, this.course.spin * (1 + POP.spin * (this.takeoffKicker >= 0 ? this.pop.strength : 0)), big || hop, big, this.upFor > 0 && this.upFor <= AIR.fresh);
   }
 
   /** Estime le temps restant avant la neige en prolongeant la trajectoire. */
   private predict() {
     const h = 1 / 40, p = _p.copy(this.pos), v = _w.copy(this.vel);
+    const rails = this.course.rails.length ? this.course.rails.filter((r) => r !== this.left && r.s1 > this.s && r.s0 < this.s + 90) : [];
+    this.aim = null;
     let gap = 1;
     for (let i = 0; i < 280; i++) {
-      const k = GLIDE.dragAir * v.length();
+      const s0 = -p.z, y0 = p.y, x0 = p.x;
+      const k = this.course.snow.dragAir * v.length();
       v.x -= v.x * k * h; v.y -= (G + v.y * k) * h; v.z -= v.z * k * h;
       p.addScaledVector(v, h);
-      const now = p.y - height(p.x, p.z);
+      for (const r of rails) {
+        const s = -p.z;
+        if (s < r.s0 || s0 > r.s1) continue;
+        // premier instant où les skis sont au-dessus du rail, puis traversée de son dessus
+        const a = Math.max(0, (r.s0 - s0) / (s - s0)), at = (f: number) => { const o = r.over(s0 + (s - s0) * f); return { dy: y0 + (p.y - y0) * f - o.y, dx: x0 + (p.x - x0) * f - o.x }; };
+        const A = at(a), B = at(1);
+        if (A.dy < -RAIL.sink || B.dy > 0 || s > r.s1) continue;
+        const f = a + (1 - a) * clamp(A.dy / Math.max(A.dy - B.dy, 1e-6), 0, 1), H = at(f);
+        if (Math.abs(H.dx) < RAIL.catch + r.half) { this.aim = r; this.ttl = (i + f) * h; this.spot.vel.copy(v); this.spot.normal.set(0, 1, 0); return; }
+      }
+      const now = p.y - this.course.height(p.x, p.z);
       if (now <= 0) {
         this.ttl = (i + gap / Math.max(gap - now, 1e-6)) * h;
-        this.spot.vel.copy(v); normalAt(p.x, p.z, this.spot.normal);
+        this.spot.vel.copy(v); this.course.normalAt(p.x, p.z, this.spot.normal);
         return;
       }
       gap = now;
@@ -396,10 +473,11 @@ export class SkierSim {
   }
 
   private air(keys: AirKeys) {
+    const held = keys.spin;
     const { pos, vel, rot } = this;
     const speed = vel.length();
     this.airTime += DT;
-    _a.set(0, -G, 0).addScaledVector(vel, -GLIDE.dragAir * speed);
+    _a.set(0, -G, 0).addScaledVector(vel, -this.course.snow.dragAir * speed);
     pos.addScaledVector(vel, DT).addScaledVector(_a, 0.5 * DT * DT);
     vel.addScaledVector(_a, DT);
     this.apexY = Math.max(this.apexY, pos.y);
@@ -410,19 +488,148 @@ export class SkierSim {
     // la prévision est refaite vingt fois par seconde ; entre deux, on décompte
     this.ttl = Math.max(0, this.ttl - DT);
     if ((this.look = (this.look + 1) % 6) === 0) this.predict();
+    if (this.aim && !rot.flipping && rot.axis === 'aucun') {
+      // un rail arrive : A ou D met les skis en travers, à 90° et pas plus
+      const base = this.switch ? Math.PI * Math.sign(rot.facing || 1) : 0;
+      if (keys.spin) rot.seek = base + (keys.spin * Math.PI) / 2;
+      else if (rot.seek === null) rot.seek = base;
+      keys = STILL;
+    } else if (rot.seek !== null && !this.aim) rot.seek = null;
     rot.step(keys, vel, this.airTime, this.ttl, this.assist, this.spot);
     this.q.copy(rot.q);
     this.offset.copy(rot.offset);
-    const stretch = this.pop.strength > 0 && this.airTime < 0.28;
+    const stretch = (this.pop.strength > 0 || this.left !== null) && this.airTime < 0.28;
     this.legs(this.ttl < 0.32 ? LEGS.reach : stretch ? 0.02 : lerp(LEGS.air, LEGS.group, rot.group));
-    const snow = height(pos.x, pos.z);
+    if (this.course.rails.length && this.catchRail(held)) return;
+    const snow = this.course.height(pos.x, pos.z);
     if (pos.y <= snow) this.land(snow);
   }
+
+  /** Accroche : seulement par le dessus, et à moins de 35 cm de l'axe. */
+  private catchRail(key: number) {
+    const { pos, vel, was, rot, ride } = this, s = this.s, s0 = -was.z;
+    for (const r of this.course.rails) {
+      if (r === this.left || s < r.s0 || s > r.s1) continue;
+      const o = r.over(s), dy = pos.y - o.y, dx = pos.x - o.x, before = s0 < r.s0 ? was.y + ((pos.y - was.y) * (r.s0 - s0)) / (s - s0) - r.over(r.s0).y : was.y - r.over(s0).y;
+      if (dy > 0 || before < -RAIL.sink || Math.abs(dx) >= RAIL.catch + r.half) continue;
+      const facing = rot.facing, rate = rot.facingRate, tilt = Math.acos(clamp(rot.bodyUp.y, -1, 1));
+      ride.board(r, r.along(s), 0, facing, rate, dx, vel.x, rot.seek, key);
+      r.at(ride.t, _p, _d);
+      ride.v = vel.dot(_d);
+      const impact = Math.max(0, _h.copy(vel).addScaledVector(_d, -ride.v).length() * (vel.dot(_d) > 0 ? 1 : 0));
+      if (tilt > RAIL.lean || ride.v < 1) { ride.reset(); this.left = r; this.strike(Math.sign(dx) || 1, 0.6); return true; }
+      this.crouchVel += impact * LEGS.impact * 0.9;
+      _q.copy(this.q);
+      ride.place(pos, vel, this.normal, this.q);
+      // l'orientation du saut rejoint celle du rail sans à-coup
+      this.settle.copy(_q).multiply(_w4.copy(this.q).invert());
+      this.q.copy(_q);
+      this.load = 1 + impact * 0.3; this.airTime = 0; this.ttl = 0; this.slide = 0; this.lean = this.skid = 0;
+      this.jumpFree = !this.jumping; this.charge = 0; this.aim = null; this.rails++;
+      this.pop = noPop();
+      this.lastRail = { id: r.id, time: 0, length: 0, on: ride.on, off: 0, out: 0, popped: false, end: '' };
+      return true;
+    }
+    return false;
+  }
+
+  /** Un pas sur le rail. */
+  private slideRail(c: Controls) {
+    const { ride, pos, vel } = this, r = ride.rail!, info = this.lastRail!;
+    const what = ride.step(c.steer, c.air);
+    this.load = damp(this.load, 1, 0.04, DT);
+    info.time = ride.time; info.length = Math.min(ride.t, r.length) - ride.from; info.off = ride.turn;
+    if (!c.jump) this.jumpFree = true;
+    let push = 0;
+    if (c.jump && this.jumpFree) this.charge = Math.min(1, this.charge + DT / POP.charge);
+    else if (this.charge > 0) { push = this.charge; this.charge = 0; }
+    ride.t = Math.min(ride.t, r.length);
+    ride.place(pos, vel, this.normal, this.q);
+    this.yaw = ride.heading;
+    this.settle.slerp(ONE, 1 - Math.exp(-DT / 0.09));
+    this.q.premultiply(this.settle);
+    this.offset.multiplyScalar(Math.exp(-DT / 0.06));
+    this.legs(lerp(LEGS.slide, LEGS.press, smooth(0, 0.8, this.charge)));
+    if (what === 'chute') {
+      info.end = 'chute';
+      const side = Math.sign(ride.sway);
+      vel.addScaledVector(_r.set(-ride.dir.z, 0, ride.dir.x).normalize(), side * 2.4);
+      this.left = r; ride.reset();
+      this.crash(Math.atan2(vel.x, -vel.z), 0.92);
+    } else if (push || what === 'fin' || ride.v < 0.9) this.leaveRail(c, push, what === 'fin');
+  }
+
+  /** Sortie : au bout, ou plus tôt avec un pop. La rotation en cours continue. */
+  private leaveRail(c: Controls, push: number, end: boolean) {
+    const { ride, vel, pos } = this, r = ride.rail!, info = this.lastRail!;
+    if (push > 0 || !end) {
+      const k = push > 0 ? lerp(0.5, 1, push) : 0.4;
+      vel.addScaledVector(ride.up, RAIL.pop * k);
+      this.crouchVel -= 4 * k;
+      this.pop = { kind: 'petit saut', strength: k, charge: push, timing: -1 };
+      // trop tôt pour finir au-dessus du bout : on s'écarte du tube, du côté où l'on penche
+      const flight = ((2 * RAIL.pop * k) / G) * ride.v;
+      if (r.length - ride.t < flight * 0.95) info.end = 'bout';
+      else vel.addScaledVector(_r.set(-ride.dir.z, 0, ride.dir.x).normalize(), (Math.sign(c.steer * +(Math.abs(c.steer) > 0.3)) || Math.sign(ride.sway) || 1) * RAIL.aside);
+    }
+    info.end = push > 0 ? 'pop' : 'bout'; info.popped = push > 0;
+    const key = ride.held ? 0 : c.air.spin, held = ride.held, rate = ride.turnRate, turn = ride.target ?? ride.turn, spin = ride.target === null ? key : 0;
+    this.left = r;
+    // le déséquilibre se paie : le corps part un peu du côté où il penchait
+    vel.addScaledVector(_r.set(-ride.dir.z, 0, ride.dir.x).normalize(), Math.sin(ride.sway) * 1.6);
+    ride.reset();
+    this.grounded = false; this.airTime = 0; this.charge = 0;
+    this.takeoff.copy(pos); this.takeoffSpeed = vel.length(); this.apexY = pos.y; this.takeoffKicker = -1;
+    this.fromSwitch = Math.abs(wrapAngle(turn)) > Math.PI / 2 + 0.2;
+    this.predict();
+    this.rot.start(this.q, vel, c.air, this.course.spin * (1 + POP.spin * push), true, false);
+    this.rot.leaveRail(rate, spin, turn);
+    if (held) this.rot.ignoreSpin(held);
+  }
+
+  /** Choc contre un rail : on est repoussé de côté, puis on tombe. */
+  private strike(side: number, keep: number) {
+    this.railHits++;
+    this.vel.x = this.vel.x * 0.3 + side * 2.2;
+    this.vel.z *= keep; this.vel.y = Math.min(this.vel.y, 0.6);
+    this.crash(Math.atan2(this.vel.x, -this.vel.z), 1);
+  }
+
+  /** Les rails sont solides : de côté ils dévient, de face ou de haut ils font tomber. */
+  private fend() {
+    const { pos, vel, was } = this, s = this.s;
+    for (const r of this.course.rails) {
+      if (s < r.s0 - 0.25 || s > r.s1 + 0.1) continue;
+      const o = r.over(clamp(s, r.s0, r.s1)), dx = pos.x - o.x, thick = r.radius * 2;
+      if (pos.y > o.y - RAIL.sink || pos.y + 1.1 < o.y - thick) continue;
+      const down = this.fall >= 0, across = down ? 0.3 : Math.abs(Math.sin(this.heading - Math.atan2(vel.x, -vel.z)));
+      const body = r.half + (r.kind === 'tube' ? r.radius : 0) + RAIL.leg, reach = body + (r === this.left ? 0 : RAIL.ski * (this.grounded ? 0 : across));
+      if (Math.abs(dx) >= reach) continue;
+      const side = Math.sign(dx) || 1, front = -was.z < r.s0 - 0.25 + 0.3 && s < r.s0 + 0.2;
+      if (down || r === this.left) {
+        // déjà à terre : il glisse le long du rail sans jamais le traverser ni s'y coincer
+        if (front && Math.abs(dx) < body * 0.8) { pos.z = was.z; vel.z *= 0.8; }
+        pos.x += side * Math.min(body - Math.abs(dx) > 0 ? body - Math.abs(dx) : 0, 4 * DT);
+        if (vel.x * side < 1.6) vel.x = side * 1.6;
+        continue;
+      }
+      const into = -vel.x * side;
+      if (front && Math.abs(dx) < body * 0.85) { pos.z = was.z; this.strike(side, 0.18); return; }
+      if (into > RAIL.bump || (!this.grounded && (across > 0.35 || was.y > r.over(clamp(-was.z, r.s0, r.s1)).y - 0.05))) { this.strike(side, 0.62); return; }
+      // simple frottement : il est repoussé le long du rail
+      pos.x = o.x + side * Math.max(Math.abs(dx), Math.min(body, Math.abs(dx) + 3 * DT));
+      if (into > 0) { vel.x += side * into * 1.35; vel.multiplyScalar(0.985); this.railHits++; if (this.grounded) this.yaw = Math.atan2(vel.x, -vel.z); }
+      if (this.grounded) pos.y = this.course.height(pos.x, pos.z);
+    }
+  }
+
+  /** Cap des skis dans le monde. */
+  get heading() { _f.set(0, 0, -1).applyQuaternion(this.q); return Math.atan2(_f.x, -_f.z); }
 
   private land(snow: number) {
     const { pos, vel, normal: n, rot } = this;
     pos.y = snow;
-    normalAt(pos.x, pos.z, n);
+    this.course.normalAt(pos.x, pos.z, n);
     const speed = vel.length();
     const impact = Math.max(0, -vel.dot(n));
     vel.addScaledVector(n, impact);
@@ -442,6 +649,7 @@ export class SkierSim {
     const course = Math.atan2(vel.x, -vel.z);
 
     this.grounded = true;
+    if (this.left && this.lastRail) this.lastRail.out = rot.spun;
     this.load = 1 + impact * 0.35;
     if (real) {
       this.crouchVel += impact * LEGS.impact;
@@ -456,10 +664,12 @@ export class SkierSim {
         kicker: this.takeoffKicker,
         result, off: dev, tilt, switched: back, fromSwitch: this.fromSwitch,
         axis: rot.axis, axisTilt: rot.tilt, phi: rot.phiDone + rot.phi, psi: rot.psi, total: rot.total, inverted: rot.inverted, aided: Math.sign(rot.aided || 1) * rot.helped, pop: this.pop,
+        rail: this.left && this.lastRail && Math.hypot(pos.x - this.takeoff.x, pos.z - this.takeoff.z) < 60 && this.takeoffKicker < 0 ? this.lastRail : null,
       };
       this.landings++;
     }
     this.pop = noPop();
+    this.left = this.aim = null;
     if (result === 'chute') { this.crash(course); return; }
     this.switch = back;
     if (result === 'correcte' && dev > LAND.perfect) {
@@ -477,12 +687,13 @@ export class SkierSim {
   }
 
   /** Chute : le skieur bascule sur le côté, glisse, puis se relève face à la pente. */
-  private crash(course: number) {
+  private crash(course: number, keep: number = FALL.keep) {
     this.falls++;
+    this.grounded = true; this.charge = 0; this.airTime = 0;
     this.fall = 0;
     this.fallFrom.copy(this.q);
     this.fallOff.copy(this.offset);
-    this.vel.multiplyScalar(FALL.keep);
+    this.vel.multiplyScalar(keep);
     this.skid = this.slide = this.lean = this.leanVel = 0;
     // il tombe du côté où il penche déjà, un peu vers l'aval
     const n = this.normal;
@@ -519,8 +730,8 @@ export class SkierSim {
     vel.addScaledVector(_a, DT);
     const free = pos.y + vel.y * DT;
     pos.x += vel.x * DT; pos.z += vel.z * DT;
-    const snow = height(pos.x, pos.z);
-    normalAt(pos.x, pos.z, _n);
+    const snow = this.course.height(pos.x, pos.z);
+    this.course.normalAt(pos.x, pos.z, _n);
     n.lerp(_n, 1 - Math.exp(-DT / 0.03)).normalize();
     if (free > snow + 0.02) pos.y = free;
     else { pos.y = snow; const vn = vel.dot(_n); if (vn < 0) vel.addScaledVector(_n, -vn); }
@@ -543,6 +754,7 @@ export class SkierSim {
     this.legs(t < FALL.slide ? 0.62 : LEGS.stand);
     if (t >= FALL.total) {
       this.fall = -1;
+      this.left = null;
       this.switch = false;
       this.yaw = course;
       this.settle.identity();
@@ -561,11 +773,11 @@ export class SkierSim {
   }
 
   private nets() {
-    const s = this.s, c = centerX(s), u = this.pos.x - c, limit = netOffset(s) - 0.5;
+    const { centerX, netOffset } = this.course, s = this.s, c = centerX(s), u = this.pos.x - c, limit = netOffset(s) - 0.5;
     if (Math.abs(u) <= limit) return;
     const side = Math.sign(u);
     this.pos.x = c + side * limit;
-    if (this.grounded) this.pos.y = height(this.pos.x, this.pos.z);
+    if (this.grounded) this.pos.y = this.course.height(this.pos.x, this.pos.z);
     // vitesse relative à l'axe local du filet
     const slope = (centerX(s + 0.5) - centerX(s - 0.5));
     const out = (this.vel.x + this.vel.z * slope) * side;

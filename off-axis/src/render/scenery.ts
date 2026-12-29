@@ -1,7 +1,7 @@
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, type Object3D,
 } from 'three';
-import { baseHeight, centerX, FINISH_S, halfWidth, height, netOffset, S_MAX } from '../course/course.ts';
+import type { Course } from '../course/course.ts';
 import { gradNoise, noise2, smooth } from '../course/maths.ts';
 import { weathered } from './atmosphere.ts';
 import { castsNear } from './cascades.ts';
@@ -12,10 +12,11 @@ import { netTexture } from './textures.ts';
 /** projette une ombre de près (cascades) comme de loin (carte précalculée) */
 const castsShade = <T extends Object3D>(o: T) => castsNear(bakes(o));
 
-const NET_FROM = 9, NET_TO = S_MAX - 90, NET_H = 1.35;
+const NET_FROM = 9, NET_H = 1.35;
 
 /** Filets de sécurité bleus le long des deux bords, posés sur la même hauteur que la neige. */
-export function buildNets(aniso: number) {
+export function buildNets(course: Course, aniso: number) {
+  const { centerX, height, netOffset } = course, NET_TO = course.sMax - 90;
   const g = new Group(), step = 2, posts: Array<[number, number, number]> = [];
   const mat = weathered(new MeshStandardMaterial({ map: netTexture(aniso), transparent: true, side: DoubleSide, roughness: 0.9, depthWrite: false, alphaTest: 0.02 }), { shade: 0.3, taps: 2 });
   for (const side of [-1, 1]) {
@@ -58,7 +59,7 @@ const box = (w: number, h: number, d: number, x: number, y: number, z: number, r
 };
 
 /** Cabane de départ : plancher, portique et garde-corps en bois, neige sur le toit. */
-export function buildStart() {
+export function buildStart({ height }: Course) {
   const g = new Group(), r = noise2;
   const wood = [new Color(0.36, 0.2, 0.115), new Color(0.44, 0.26, 0.15), new Color(0.28, 0.155, 0.09)]
     .map((color) => weathered(new MeshStandardMaterial({ color, roughness: 0.86 }), { shade: 0.3, taps: 2 }));
@@ -98,8 +99,8 @@ export function buildStart() {
 }
 
 /** Arrivée : deux mâts bleus et une banderole unie. */
-export function buildFinish() {
-  const g = new Group(), s = FINISH_S, w = halfWidth(s) - 1;
+export function buildFinish({ baseHeight, centerX, finish, halfWidth, height }: Course) {
+  const g = new Group(), s = finish, w = halfWidth(s) - 1;
   const mast = weathered(new MeshStandardMaterial({ color: new Color(0.06, 0.17, 0.62), roughness: 0.5 }), { shade: 0.3, taps: 1 });
   const cloth = weathered(new MeshStandardMaterial({ color: new Color(0.07, 0.2, 0.72), roughness: 0.9, side: DoubleSide }), { shade: 0.3, taps: 1 });
   for (const k of [-1, 1]) {

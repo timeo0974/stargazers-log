@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { clamp, damp, lerp, rad, sat, smooth, wrapAngle } from '../course/maths.ts';
-import { AID, AIR, DT, LAND } from './constants.ts';
+import { AID, AIR, DT, LAND, RAIL } from './constants.ts';
 
 /** Familles de rotation, nommées par leur axe. Le nom complet de la figure viendra en phase 4. */
 export type Axis = 'aucun' | 'spin' | 'cork' | 'bio' | 'flatspin' | 'sideflip' | 'backflip' | 'frontflip';
@@ -79,16 +79,30 @@ export class AirRotation {
   private heldSpin = 0; private heldSide = 0; private heldFront = false; private heldBack = false;
   private freshFront = false;
   private tricks = false;
+  /** angle visé par les skis avant de toucher un rail, ou null */
+  seek: number | null = null;
+  private yawRate = 0;
+  /** sortie de rail : les jambes ont déjà lancé la rotation, elle va plus vite */
+  private snap = false;
+  /** sortie de rail : cap vers lequel les skis se remettent avant la neige, ou null */
+  private home: number | null = null;
+  private first = 0;
   private big = false;
 
   /** Rotation totale en radians, bascule et vrille ajoutées. */
   get total() { return this.phiDone + Math.abs(this.phi) + Math.abs(this.psi); }
+  /** Angle des skis par rapport à la trajectoire, jamais ramené à ±180°. */
+  get facing() { return this.yaw + this.psi; }
+  get facingRate() { return this.psiRate + this.yawRate; }
+  /** Rotation réelle des skis depuis l'envol : c'est elle qui compte pour une sortie de rail. */
+  get spun() { return this.facing - this.first; }
   get bodyUp() { return _u.copy(Y).applyQuaternion(this.q); }
 
   reset() {
     this.q.identity(); this.offset.set(0, 0, 0); this.axis = 'aucun'; this.dir.set(0, 1, 0); this.tilt = 0;
     this.phi = this.phiRate = this.phiDone = this.psi = this.psiRate = this.inverted = this.group = this.aid = this.aided = this.aidFlip = this.want = 0;
     this.under = this.flipping = false; this.boost = 1;
+    this.snap = false; this.seek = this.home = null; this.yawRate = this.first = 0;
   }
 
   /**
@@ -110,7 +124,26 @@ export class AirRotation {
     this.q.copy(ground);
     this.split(_k.copy(this.base).invert().multiply(ground));
     this.wv.set(0, 0, 0);
+    this.first = this.yaw;
   }
+
+  /**
+   * Suite de `start` au bout d'un rail : la rotation en cours continue.
+   * @param rate vitesse de rotation des skis, @param key touche active à la sortie, @param turn angle visé sur le rail
+   */
+  leaveRail(rate: number, key: number, turn: number) {
+    this.heldSpin = 0;
+    this.snap = true;
+    if (key || Math.abs(rate) > rad(150)) { this.axis = 'spin'; this.psiRate = rate; }
+    else {
+      // rien de demandé : les skis finissent en travers, puis se remettent dans l'axe juste avant la neige
+      this.yawRate = rate;
+      const back = Math.abs(wrapAngle(turn)) > rad(135);
+      this.home = this.yaw - wrapAngle(this.yaw - (back ? Math.PI : 0));
+    }
+  }
+  /** Une touche gardée depuis le rail où elle ne servait plus. */
+  ignoreSpin(key: number) { this.heldSpin = key; }
 
   private setBase() {
     this.base.setFromAxisAngle(Y, -this.head).multiply(_t.setFromAxisAngle(X, this.pitch * this.follow));
@@ -229,7 +262,7 @@ export class AirRotation {
 
     // --- 5. vrille
     if (spin) {
-      let full = lerp(AIR.spinOpen, AIR.spin, this.group);
+      let full = this.snap ? RAIL.spin : lerp(AIR.spinOpen, AIR.spin, this.group);
       // en bascule, l'élan est partagé ; un simple coup de touche donne un 360 sans vrille ajoutée
       if (this.flipping) full = AIR.twist * (this.tilt < Math.PI / 2 ? smooth(rad(30), rad(100), this.phi + this.phiDone) : 1);
       const against = this.psiRate * spin < 0;
@@ -245,7 +278,15 @@ export class AirRotation {
 
     // --- 6. rien n'est lancé : les skis se remettent dans l'axe de la trajectoire
     const err = this.off(this.yaw + this.psi), free = !spin && !side && !flip;
-    if (this.axis === 'aucun') this.yaw -= err * (1 - Math.exp(-DT / 0.45));
+    if (this.seek !== null) {
+      this.yawRate = damp(this.yawRate, clamp((this.seek - this.facing) * 17, -RAIL.seek, RAIL.seek), 0.028, DT);
+      this.yaw += this.yawRate * DT;
+    } else if (this.axis === 'aucun' && this.home !== null) {
+      const d = this.home - this.facing, away = airTime < 0.13 ? 0 : clamp(d / Math.max(ttl * 0.45, 0.05), -rad(420), rad(420));
+      this.yawRate = damp(this.yawRate, away, 0.05, DT);
+      this.yaw += this.yawRate * DT;
+    }
+    else if (this.axis === 'aucun') this.yaw -= err * (1 - Math.exp(-DT / 0.45));
     // --- 7. aide à la réception : touches lâchées, 20° au plus sur la vrille, 25° en tout, et jamais pour un saut déjà raté
     else if (assist && free && ttl < AID.time && (!this.flipping || this.saved(ttl, vel, spot))) {
       const at = this.off(this.yaw + this.psi + this.psiRate * ttl);

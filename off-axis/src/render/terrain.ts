@@ -1,13 +1,19 @@
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshStandardMaterial, Sphere, Vector3, Vector4, type Texture } from 'three';
-import { centerX, halfWidth, height, KICKERS, normalAt, S_MAX, S_MIN } from '../course/course.ts';
+import type { Course } from '../course/course.ts';
 import { GROUND_UV, weathered } from './atmosphere.ts';
 import { reflects } from './mirror.ts';
 import { castsShade, RELIEF_LAYER } from './shade.ts';
 import { CORDUROY, corduroy, powder } from './textures.ts';
 
 /** Colonnes du maillage, en décalage latéral par rapport à l'axe de la piste. Serrées là où l'on skie. */
-export function columns(): number[] {
+export function columns(course: Course): number[] {
   const right: number[] = [];
+  if (course.id === 'snowpark') {
+    // serrées sur les flancs taillés des kickers, à 4,5 m de part et d'autre de l'axe
+    for (let u = 0.2; u < 15; u += (u > 0.5 && u < 3.7) || (u > 6 && u < 9.4) ? 0.25 : 0.5) right.push(u);
+    for (let u = right.at(-1)! + 0.7, d = 0.7; u < 330; u += d, d = Math.min(d * 1.14, 40)) right.push(u);
+    return [...right.map((u) => -u).reverse(), ...right];
+  }
   for (let u = 0.5; u < 9.6; u += 1) right.push(u);
   for (let u = 10.1; u < 26; u += 0.6) right.push(u);
   for (let u = 26.5; u < 42; u += 1.1) right.push(u);
@@ -16,11 +22,11 @@ export function columns(): number[] {
 }
 
 /** Lignes du maillage. Chaque lip a deux rangées au même endroit : l'arête reste vive des deux côtés. */
-export function rows(): number[] {
+export function rows({ id, kickers, sMin, sMax }: Course): number[] {
   const out: number[] = [];
-  const fixed = KICKERS.flatMap((k) => [k.lip, k.lip + 1e-3, k.lip + 1.7]);
-  const kick = (s: number) => KICKERS.some((k) => s > k.lip - k.run - 2 && s < k.lip + 6);
-  for (let s = S_MIN; s <= S_MAX; s += kick(s) ? 0.5 : 1) out.push(s);
+  const wall = id === 'snowpark' ? 0.55 : 1.7, lips = [...new Set(kickers.map((k) => k.lip))], fixed = lips.flatMap((l) => [l, l + 1e-3, l + wall]);
+  const kick = (s: number) => kickers.some((k) => s > k.lip - k.run - 2 && s < k.lip + 6);
+  for (let s = sMin; s <= sMax; s += kick(s) ? 0.5 : 1) out.push(s);
   const near = out.filter((s) => !fixed.some((f) => Math.abs(f - s) < 0.2));
   return [...near, ...fixed].sort((a, b) => a - b);
 }
@@ -84,7 +90,7 @@ const COLOR = /* glsl */ `
   float dye = 0.;
   float broken = .72 + .5 * fine.b;
   dye = max(dye, stripe(au - (hw - 1.1), .16));
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < KICKS; i++) {
     vec4 k = uKick[i];                       // lip, course d'élan, demi-largeur, cassure
     float w = s - k.x;
     if (w > -k.y - 1. && w < 0.) {
@@ -121,16 +127,19 @@ const NORMAL = /* glsl */ `
   }
 `;
 
+const CORD = { value: null as Texture | null };
 /** Partagée avec l'eau de la mare. */
 export const POWDER = { value: null as Texture | null };
 
-export function snowMaterial(aniso: number) {
-  POWDER.value = powder(aniso);
+export function snowMaterial(course: Course, aniso: number) {
+  POWDER.value ??= powder(aniso);
+  CORD.value ??= corduroy(aniso);
   const m = new MeshStandardMaterial({ color: new Color(1, 1, 1), roughness: 0.78, metalness: 0 });
   return weathered(m, {
     vertPars: 'attribute vec2 aSnow; varying vec2 vSnow;',
     vertMain: 'vSnow = aSnow;',
     fragPars: /* glsl */ `
+      #define KICKS ${course.kickers.length}
       varying vec2 vSnow;
       uniform sampler2D uCord, uPowder, uGround;
       uniform vec3 uLight;
@@ -143,7 +152,7 @@ export function snowMaterial(aniso: number) {
         vec2 g = texture2D(uGround, groundUv(snow.x, -wpos.z)).rg, c = cascadeLight(wpos, snowN);
         return mix(g.r, min(g.g, c.x), c.y) * snowSelf;
       }
-      uniform vec4 uKick[3];
+      uniform vec4 uKick[KICKS];
       uniform float uFinish;
       float groomed = 0.;
       float stripe(float d, float w) {
@@ -153,20 +162,21 @@ export function snowMaterial(aniso: number) {
     color: COLOR,
     normal: NORMAL,
     uniforms: {
-      uCord: { value: corduroy(aniso) },
+      uCord: CORD,
       uPowder: POWDER,
-      uKick: { value: KICKERS.map((k) => new Vector4(k.lip, k.run, k.half, k.knuckle)) },
-      uFinish: { value: 1100 },
+      uKick: { value: course.kickers.map((k) => new Vector4(k.lip, k.run, k.half, k.knuckle)) },
+      uFinish: { value: course.finish },
     },
     lit: 'groundLight(vSnow, vWPos)',
   });
 }
 
 /** Maillage de la montagne : chaque sommet est posé sur `height()`, la même fonction que la physique. */
-export function buildTerrain(aniso: number) {
-  const group = new Group(), cols = columns(), all = rows(), mat = snowMaterial(aniso);
+export function buildTerrain(course: Course, aniso: number) {
+  const { centerX, halfWidth, height, normalAt } = course;
+  const group = new Group(), cols = columns(course), all = rows(course), mat = snowMaterial(course, aniso);
   const CHUNK = 56, n = new Vector3(), nc = cols.length;
-  const lips = KICKERS.map((k) => k.lip);
+  const lips = course.kickers.map((k) => k.lip);
   for (let a = 0; a < all.length - 1; a += CHUNK) {
     const rs = all.slice(a, a + CHUNK + 1);
     const pos = new Float32Array(rs.length * nc * 3), nor = new Float32Array(rs.length * nc * 3), snow = new Float32Array(rs.length * nc * 2);

@@ -1,15 +1,15 @@
 import {
   BufferAttribute, BufferGeometry, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, RGFormat, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderTarget, type Vector3, type WebGLRenderer,
 } from 'three';
-import { centerX, height } from '../course/course.ts';
+import type { Course, Pool } from '../course/course.ts';
 import { clamp, noise2 } from '../course/maths.ts';
 import { air, AIR_FRAG, CASCADE_FRAG, GROUND_UV } from './atmosphere.ts';
 
-/** Le creux juste après l'arrivée : l'eau de fonte s'y ramasse. Quelques centimètres seulement, posés sur `height()`. */
-export const POND = { s: 1160, halfU: 13.5, halfS: 10, deep: 0.1 } as const;
-export const pondLevel = height(centerX(POND.s), -POND.s) + POND.deep;
 /** Vrai si les skis sont dans l'eau. */
-export const inPond = (p: { x: number; y: number; z: number }) => p.y < pondLevel - 0.015 && Math.abs(-p.z - POND.s) < POND.halfS && Math.hypot((p.x - centerX(POND.s)) / POND.halfU, (-p.z - POND.s) / POND.halfS) < 0.95;
+export const inPond = (c: Course, p: { x: number; y: number; z: number }) => {
+  const w = c.pond;
+  return !!w && p.y < w.level - 0.015 && Math.abs(-p.z - w.s) < w.halfS && Math.hypot((p.x - c.centerX(w.s)) / w.halfU, (-p.z - w.s) / w.halfS) < 0.95;
+};
 
 const N = 256, SPAN = 28, STEP = 1 / 90;
 
@@ -45,7 +45,7 @@ ${AIR_FRAG}
 ${CASCADE_FRAG}
 ${GROUND_UV}
 varying float vBed; varying vec2 vP;
-uniform sampler2D uWater, uPowder, uGround; uniform samplerCube uMirror; uniform float uMirrorTop, uTime; uniform vec3 uLight, uLightCol, uSkyCol;
+uniform vec2 uHalf; uniform sampler2D uWater, uPowder, uGround; uniform samplerCube uMirror; uniform float uMirrorTop, uTime; uniform vec3 uLight, uLightCol, uSkyCol;
 void main() {
   vec2 uv = vP / ${SPAN.toFixed(1)} + .5, px = vec2(1. / ${N}., 0.);
   float cell = ${(SPAN / N).toFixed(5)};
@@ -54,7 +54,7 @@ void main() {
   float h = texture2D(uWater, uv).r, deep = vBed + h * .5;
   // rive : neige imbibée, irrégulière
   float rough = (texture2D(uPowder, vP / 23.).b - .35) * .13 + (texture2D(uPowder, vP / 7.).b - .5) * .06 + texture2D(uPowder, vP / 1.4).b * .02;
-  float out2 = length(vP / vec2(${POND.halfU.toFixed(1)}, ${POND.halfS.toFixed(1)}));
+  float out2 = length(vP / uHalf);
   float wet = deep - rough - smoothstep(.6, 1., out2) * .13, a = smoothstep(-.004, .012, wet);
   if (a <= .003) discard;
   vec3 n = normalize(vec3(-slope.x - fine.x, 1., slope.y + fine.y)), v = normalize(cameraPosition - vWPos);
@@ -89,37 +89,42 @@ export class Pond {
   private t = 0;
   private fresh = true;
 
-  constructor(powder: { value: unknown }) {
+  private readonly course: Course;
+  private readonly pool: Pool;
+
+  constructor(course: Course, pool: Pool, powder: { value: unknown }) {
+    this.course = course; this.pool = pool;
     this.rts = [0, 1].map(() => new WebGLRenderTarget(N, N, { type: HalfFloatType, format: RGFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false }));
     this.sim = new ShaderMaterial({ vertexShader: FULL, fragmentShader: SIM, depthTest: false, depthWrite: false, uniforms: { uPrev: { value: null }, uSeg: { value: new Vector4() }, uPush: { value: 0 }, uTime: { value: 0 }, uDrop: { value: new Vector4(0, 0, 0, 1) }, uGust: { value: 1 } } });
     const quad = new Mesh(new PlaneGeometry(2, 2), this.sim);
     quad.frustumCulled = false;
     this.stage.add(quad);
-    const nx = 60, ny = 60, pos: number[] = [], bed: number[] = [], uv: number[] = [], idx: number[] = [], cx = centerX(POND.s);
+    const nx = 60, ny = 60, pos: number[] = [], bed: number[] = [], uv: number[] = [], idx: number[] = [], cx = course.centerX(pool.s);
     for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
-      const u = (i / nx - 0.5) * 2 * POND.halfU, d = (j / ny - 0.5) * 2 * POND.halfS, x = cx + u, z = -(POND.s + d);
-      pos.push(x, pondLevel, z); bed.push(pondLevel - height(x, z)); uv.push(u, d);
+      const u = (i / nx - 0.5) * 2 * pool.halfU, d = (j / ny - 0.5) * 2 * pool.halfS, x = cx + u, z = -(pool.s + d);
+      pos.push(x, pool.level, z); bed.push(pool.level - course.height(x, z)); uv.push(u, d);
       if (i < nx && j < ny) { const o = j * (nx + 1) + i; idx.push(o, o + 1, o + nx + 1, o + 1, o + nx + 2, o + nx + 1); }
     }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('aBed', new BufferAttribute(new Float32Array(bed), 1)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
     g.setIndex(idx);
-    this.mesh = new Mesh(g, new ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, uniforms: { ...air, uWater: { value: this.rts[0].texture }, uPowder: powder } }));
+    this.mesh = new Mesh(g, new ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, uniforms: { ...air, uWater: { value: this.rts[0].texture }, uPowder: powder, uHalf: { value: new Vector2(pool.halfU, pool.halfS) } } }));
     this.mesh.renderOrder = 2;
   }
 
+  dispose() { for (const t of this.rts) t.dispose(); }
   reset() { this.fresh = true; this.last.set(1e9, 0); }
 
   /** Rien n'est calculé tant que la mare est loin. */
   update(renderer: WebGLRenderer, skier: Vector3, speed: number, dt: number) {
-    const near = Math.abs(-skier.z - POND.s) < 130;
+    const near = Math.abs(-skier.z - this.pool.s) < 130;
     this.mesh.visible = near;
     if (!near) return;
     const u = this.sim.uniforms, auto = renderer.autoClear;
     renderer.autoClear = false;
     if (this.fresh) { for (const t of this.rts) { renderer.setRenderTarget(t); renderer.clear(); } this.fresh = false; }
     this.owed = Math.min(6 * STEP, this.owed + dt);
-    const n = Math.floor(this.owed / STEP + 1e-6), x = skier.x - centerX(POND.s), y = -skier.z - POND.s, wet = inPond(skier);
+    const n = Math.floor(this.owed / STEP + 1e-6), x = skier.x - this.course.centerX(this.pool.s), y = -skier.z - this.pool.s, wet = inPond(this.course, skier);
     if (!wet) this.last.set(1e9, 0);
     const from = this.last.x > 1e8 ? new Vector2(x, y) : this.last.clone();
     for (let i = 0; i < n; i++) {

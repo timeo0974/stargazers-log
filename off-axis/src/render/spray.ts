@@ -1,5 +1,4 @@
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, NormalBlending, Points, ShaderMaterial } from 'three';
-import { height } from '../course/course.ts';
 import { clamp, rng, sat, smooth } from '../course/maths.ts';
 import { FALL } from '../physics/constants.ts';
 import type { SkierSim } from '../physics/skier.ts';
@@ -22,14 +21,14 @@ export class Spray {
   constructor(max: number) {
     this.max = max;
     this.p = new Float32Array(max * 3); this.v = new Float32Array(max * 3); this.life = new Float32Array(max); this.span = new Float32Array(max).fill(1); this.grow = new Float32Array(max);
-    this.info = new Float32Array(max * 2);
+    this.info = new Float32Array(max * 3);
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(this.p, 3).setUsage(DynamicDrawUsage));
-    g.setAttribute('aInfo', new BufferAttribute(this.info, 2).setUsage(DynamicDrawUsage));
+    g.setAttribute('aInfo', new BufferAttribute(this.info, 3).setUsage(DynamicDrawUsage));
     this.points = new Points(g, new ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false, blending: NormalBlending,
       vertexShader: /* glsl */ `
-        attribute vec2 aInfo; varying vec3 vWPos; varying float vA; varying float vSeed; varying float vSun; uniform float uPix; uniform sampler2D uGround;
+        attribute vec3 aInfo; varying vec3 vWPos; varying float vA; varying float vSeed; varying float vSun; uniform float uPix; uniform sampler2D uGround;
         ${GROUND_UV}
         void main() {
           // tout près de l'œil, la neige s'efface au lieu de former des boules
@@ -37,8 +36,7 @@ export class Spray {
           vec4 mv = modelViewMatrix * vec4(position, 1.);
           vWPos = position;
           // à l'ombre, la poudreuse reste bleue comme la neige d'où elle vient
-          float s = -position.z, t = clamp((s - 28.) / 232., 0., 1.), w = sin(3.14159 * t);
-          vSun = textureLod(uGround, groundUv(position.x - 17. * sin(6.28319 * t) * w * w, s), 2.).r;
+          vSun = textureLod(uGround, groundUv(aInfo.z, -position.z), 2.).r;
           gl_Position = projectionMatrix * mv;
           gl_PointSize = clamp(aInfo.y * projectionMatrix[1][1] * uPix / max(-mv.z, .2), 0., uPix * .34);
           if (aInfo.x <= 0.) gl_Position = vec4(2., 2., 2., 1.);
@@ -70,17 +68,17 @@ export class Spray {
     this.p[i * 3] = x; this.p[i * 3 + 1] = y; this.p[i * 3 + 2] = z;
     this.v[i * 3] = vx; this.v[i * 3 + 1] = vy; this.v[i * 3 + 2] = vz;
     this.life[i] = this.span[i] = span;
-    this.info[i * 2 + 1] = size; this.grow[i] = grow;
+    this.info[i * 3 + 1] = size; this.grow[i] = grow;
   }
 
   /** Émission et chute, calculées au pas physique : le résultat ne dépend pas du nombre d'images par seconde. */
   step(k: SkierSim, dt: number) {
-    const r = this.r, speed = k.speed;
+    const r = this.r, speed = k.speed, { height } = k.course;
     if (k.grounded && speed > 2) {
       const down = k.fall >= 0 && k.fall < FALL.slide, slide = down ? 0.55 : Math.abs(Math.sin(k.slip)), edge = smooth(0.2, 0.95, Math.abs(k.lean));
       const force = sat((edge * 0.75 + slide * 1.5) * smooth(4, 26, speed)) * clamp(k.load, 0.3, 2.2);
       // dans la mare de l'arrivée, l'eau gicle en deux ailes
-      const wet = inPond(k.pos) ? smooth(3, 16, speed) : 0;
+      const wet = inPond(k.course, k.pos) ? smooth(3, 16, speed) : 0;
       this.owed += (force * 420 + smooth(12, 40, speed) * 26 + wet * 900) * dt;
       const course = Math.atan2(k.vel.x, -k.vel.z), rx = Math.cos(course), rz = Math.sin(course);
       // la gerbe part vers l'extérieur du virage
@@ -108,18 +106,20 @@ export class Spray {
     }
     const drag = Math.exp(-dt * 2.4);
     for (let i = 0; i < this.max; i++) {
-      if (this.life[i] <= 0) { this.info[i * 2] = 0; continue; }
+      if (this.life[i] <= 0) { this.info[i * 3] = 0; continue; }
       this.life[i] -= dt;
       const j = i * 3;
       this.v[j] *= drag; this.v[j + 1] = this.v[j + 1] * drag - 5.2 * dt; this.v[j + 2] *= drag;
       this.p[j] += this.v[j] * dt; this.p[j + 1] += this.v[j + 1] * dt; this.p[j + 2] += this.v[j + 2] * dt;
       const t = sat(this.life[i] / this.span[i]);
-      this.info[i * 2] = Math.min(1, t * 1.7) * smooth(1, 0.85, t) * 0.62;
-      this.info[i * 2 + 1] += dt * this.grow[i];
+      this.info[i * 3] = Math.min(1, t * 1.7) * smooth(1, 0.85, t) * 0.62;
+      this.info[i * 3 + 1] += dt * this.grow[i];
     }
   }
 
-  upload() {
+  /** @param centerX axe de la piste : la poudreuse lit la lumière du sol juste sous elle */
+  upload(centerX: (s: number) => number) {
+    for (let i = 0; i < this.max; i++) if (this.life[i] > 0) this.info[i * 3 + 2] = this.p[i * 3] - centerX(-this.p[i * 3 + 2]);
     this.points.geometry.attributes.position.needsUpdate = true;
     this.points.geometry.attributes.aInfo.needsUpdate = true;
   }

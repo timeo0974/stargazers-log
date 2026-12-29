@@ -2,7 +2,6 @@ import {
   BackSide, Color, DirectionalLight, HemisphereLight, Mesh, ShaderChunk, ShaderMaterial, SphereGeometry, Vector3, Vector4,
   type CubeTexture, type IUniform, type Material, type Scene, type Texture, Matrix4, Vector2,
 } from 'three';
-import { S_MAX, S_MIN } from '../course/course.ts';
 import { rad } from '../course/maths.ts';
 
 /** Direction vers un astre : azimut mesuré depuis l'axe de la piste, positif vers la gauche. */
@@ -42,6 +41,8 @@ export const air = {
   uZenith: { value: new Color() }, uMid: { value: new Color() }, uHorizon: { value: new Color() }, uGlow: { value: new Color() }, uDisc: { value: 1 },
   uShadeMap: { value: null as Texture | null }, uShadeMat: { value: new Matrix4() }, uShadeSpan: { value: new Vector2(1, 1) }, uShadeDepth: { value: 1 },
   uGround: { value: null as Texture | null },
+  // étendue de la piste chargée : premier mètre, longueur
+  uSpan: { value: new Vector2(0, 1) },
   // relief seul, sans arbres ni objets : complète les cascades, qui ne contiennent pas la neige
   uReliefMap: { value: null as Texture | null },
   // ombres en cascade
@@ -133,9 +134,8 @@ float objectLight(vec3 wpos, vec3 wn, float soft) {
  * Les colonnes sont serrées au centre et s'écartent vers la forêt.
  */
 export const GROUND_UV = /* glsl */ `
-vec2 groundUv(float u, float s) {
-  return vec2(sign(u) * (1. - exp(-abs(u) / 52.)) * .5 + .5, (s - ${S_MIN.toFixed(1)}) / ${(S_MAX - S_MIN).toFixed(1)});
-}`;
+uniform vec2 uSpan;
+vec2 groundUv(float u, float s) { return vec2(sign(u) * (1. - exp(-abs(u) / 52.)) * .5 + .5, (s - uSpan.x) / uSpan.y); }`;
 
 export interface PatchOptions {
   /** morceaux insérés dans le shader */

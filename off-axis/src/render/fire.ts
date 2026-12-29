@@ -1,7 +1,7 @@
 import {
   AdditiveBlending, BackSide, BoxGeometry, BufferGeometry, Color, CustomBlending, CylinderGeometry, Data3DTexture, DoubleSide, Group, LinearFilter, Mesh, MeshStandardMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, RedFormat, RepeatWrapping, Scene, ShaderMaterial, Vector3, type PerspectiveCamera, type Texture,
 } from 'three';
-import { centerX, FINISH_S, height, KICKERS, kickerHalf } from '../course/course.ts';
+import type { Course } from '../course/course.ts';
 import { rng } from '../course/maths.ts';
 import { air, AIR_FRAG, weathered } from './atmosphere.ts';
 import { castsNear } from './cascades.ts';
@@ -129,7 +129,8 @@ export class Fires {
   readonly shared = { uDepth: { value: null as Texture | null }, uInv: { value: null as unknown }, uRes: { value: null as unknown }, uSteps: { value: 20 } };
   private readonly list: Source[] = [];
 
-  constructor() {
+  constructor(course: Course) {
+    const { centerX, height, kickerHalf } = course;
     const noise = cloud(), iron = weathered(new MeshStandardMaterial({ color: 0x23252e, roughness: 0.62, metalness: 0.4 }), { shade: 0.3, taps: 2 });
     const tubeMat = weathered(new MeshStandardMaterial({ color: 0xd9551a, roughness: 0.6 }), { shade: 0.3, taps: 2 });
     const plane = new PlaneGeometry(1, 1), wind = [0.2, 0.06];
@@ -165,12 +166,14 @@ export class Fires {
       for (let i = 0; i < 3; i++) solid(new CylinderGeometry(0.025, 0.025, 0.85, 5).rotateX(0.24).translate(0, 0.33, 0.28).rotateY((i / 3) * Math.PI * 2).translate(x, y, z), iron);
       add(x, z, { top: 1.15, h: 9, r: 0.34, wide: 0.24, dens: 2.6, tint: new Color(0.62, 0.62, 0.68), glow: new Color(0.9, 0.26, 0.05), flame: [0.95, 1.25], lean });
     };
+    // feux et fumigènes vont avec le lever de soleil de Big Air, pas avec un park en plein jour
+    if (course.id !== 'bigair') return;
     for (const k of [-1, 1]) {
       brazier(k * 4.6, -3.4, k);
-      brazier(centerX(FINISH_S) + k * 15, -(FINISH_S + 4), k);
+      brazier(centerX(course.finish) + k * 15, -(course.finish + 4), k);
     }
     // fumigènes plantés au pied de chaque lip, hors de la trajectoire
-    KICKERS.forEach((q) => {
+    course.kickers.forEach((q) => {
       for (const k of [-1, 1]) {
         const s = q.lip - 5, x = centerX(s) + k * (kickerHalf(q, s) + 5.6), y = height(x, -s);
         solid(new CylinderGeometry(0.035, 0.035, 1.3, 7).translate(x, y + 0.45, -s), tubeMat);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { baseHeight, centerX, FINISH_S, height, KICKERS, lipRise, netOffset, normalAt, S_MIN } from '../src/course/course.ts';
+import { BIG_AIR, baseHeight, centerX, FINISH_S, height, KICKERS, lipRise, netOffset, normalAt, S_MIN } from '../src/course/big-air.ts';
 import { rad, rng } from '../src/course/maths.ts';
-import { CARVE, DT, G, GLIDE } from '../src/physics/constants.ts';
+import { CARVE, DT, G } from '../src/physics/constants.ts';
 import { noControls, SkierSim, type JumpInfo } from '../src/physics/skier.ts';
 import { columns, rows } from '../src/render/terrain.ts';
 import { pilots, type Pilot } from '../tools/tune.ts';
@@ -48,7 +48,7 @@ describe('piste', () => {
   });
 
   it('maillage et physique coïncident : moins de 1,5 cm d’écart sous les skis', () => {
-    const cols = columns(), rs = rows();
+    const cols = columns(BIG_AIR), rs = rows(BIG_AIR);
     let worst = 0;
     for (let s = 3; s < FINISH_S; s += 0.37)
       for (const u of [-9.3, -4.2, -0.8, 0.31, 2.7, 7.9]) {
@@ -67,18 +67,16 @@ describe('piste', () => {
 
 describe('glisse', () => {
   it('conserve l’énergie sans frottement', () => {
-    const save = { ...GLIDE }, plow = CARVE.plow;
-    Object.assign(GLIDE, { mu: 0, dragUp: 0, dragTuck: 0 });
+    const plow = CARVE.plow;
     Object.assign(CARVE, { plow: 0 });
     try {
-      const k = new SkierSim(), c = noControls();
+      const k = new SkierSim({ ...BIG_AIR, snow: { ...BIG_AIR.snow, mu: 0, dragUp: 0, dragTuck: 0 } }), c = noControls();
       k.start();
       while (k.time < 1.7) k.step(c);
       const e = () => k.speed ** 2 / 2 + G * k.pos.y, e0 = e(), y0 = k.pos.y;
       while (k.grounded && k.s < 130) k.step(c);
       expect(Math.abs(e() - e0) / (G * (y0 - k.pos.y))).toBeLessThan(0.01);
     } finally {
-      Object.assign(GLIDE, save);
       Object.assign(CARVE, { plow });
     }
   });
@@ -151,18 +149,14 @@ describe('sauts', () => {
   });
 
   it('suit une parabole : l’écart avec la formule reste faible sans air', () => {
-    const save = { ...GLIDE };
-    Object.assign(GLIDE, { dragAir: 0 });
-    try {
-      const k = new SkierSim(), c = noControls();
-      k.start();
-      while (!(!k.grounded && k.s > KICKERS[0].lip - 1)) k.step(c);
-      const y = k.pos.y, vy = k.vel.y;
-      const n = 240;
-      for (let i = 0; i < n; i++) k.step(c);
-      const t = n * DT;
-      expect(k.pos.y).toBeCloseTo(y + vy * t - (G * t * t) / 2, 3);
-    } finally { Object.assign(GLIDE, save); }
+    const k = new SkierSim({ ...BIG_AIR, snow: { ...BIG_AIR.snow, dragAir: 0 } }), c = noControls();
+    k.start();
+    while (!(!k.grounded && k.s > KICKERS[0].lip - 1)) k.step(c);
+    const y = k.pos.y, vy = k.vel.y;
+    const n = 240;
+    for (let i = 0; i < n; i++) k.step(c);
+    const t = n * DT;
+    expect(k.pos.y).toBeCloseTo(y + vy * t - (G * t * t) / 2, 3);
   });
 
   for (const name of ['joueur normal', 'jamais schuss', 'aucune touche'])

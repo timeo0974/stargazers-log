@@ -1,6 +1,6 @@
 /** Réglage de la piste sans rien dessiner : des pilotes automatiques descendent et on lit les chiffres. */
 import { SkierSim, noControls, type Controls } from '../src/physics/skier.ts';
-import { altitudeAt, baseHeight, centerX, FINISH_S, KICKERS, lipRise } from '../src/course/course.ts';
+import { baseHeight, centerX, FINISH_S, KICKERS, lipRise } from '../src/course/big-air.ts';
 import { clamp } from '../src/course/maths.ts';
 
 export type Pilot = (k: SkierSim, c: Controls) => void;
@@ -20,7 +20,7 @@ const kmh = (v: number) => (v * 3.6).toFixed(0).padStart(4);
 if (process.argv[1]?.endsWith('tune.ts')) {
   for (const s of [0, 262, ...KICKERS.flatMap((q) => [q.lip - q.run, q.lip, q.lip + q.knuckle]), FINISH_S]) process.stdout.write(`s${s}: ${baseHeight(s).toFixed(0)}  `);
   console.log();
-  console.log('dénivelé départ-arrivée', (-baseHeight(FINISH_S)).toFixed(0), 'm, arrivée à', altitudeAt(baseHeight(FINISH_S)).toFixed(0), 'm, lips', lipRise.map((v) => v.toFixed(1)).join(' '));
+  console.log('dénivelé départ-arrivée', (-baseHeight(FINISH_S)).toFixed(0), 'm, arrivée à', (2920 + baseHeight(FINISH_S)).toFixed(0), 'm, lips', lipRise.map((v) => v.toFixed(1)).join(' '));
   for (const [name, pilot] of Object.entries(pilots)) {
     const k = new SkierSim(), c = noControls();
     k.start();

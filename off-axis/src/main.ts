@@ -2,26 +2,23 @@ import { ACESFilmicToneMapping, Scene, WebGLRenderer } from 'three';
 import { ChaseCamera } from './camera/chase.ts';
 import { Input } from './core/input.ts';
 import { Loop } from './core/loop.ts';
-import { altitudeAt, distanceLeft } from './course/course.ts';
+import { BIG_AIR } from './course/big-air.ts';
+import { altitudeAt, distanceLeft, type Course } from './course/course.ts';
 import { deg } from './course/maths.ts';
 import { DT } from './physics/constants.ts';
 import { noControls, SkierSim } from './physics/skier.ts';
 import { Snapshot } from './physics/view.ts';
 import { air, Atmosphere, DAWN } from './render/atmosphere.ts';
 import { Cascades } from './render/cascades.ts';
-import { Fires } from './render/fire.ts';
 import { Flakes } from './render/flakes.ts';
 import { Mirror, reflects } from './render/mirror.ts';
 import { Pipeline } from './render/pipeline.ts';
-import { Pond } from './render/pond.ts';
 import { Governor, LEVELS } from './render/quality.ts';
-import { buildFinish, buildMountains, buildNets, buildStart } from './render/scenery.ts';
-import { bakeGround, bakeShade } from './render/shade.ts';
 import { OUTFITS, SkierModel } from './render/skier-model.ts';
 import { Spray } from './render/spray.ts';
-import { buildTerrain, POWDER } from './render/terrain.ts';
 import { Tracks } from './render/tracks.ts';
-import { Forest } from './render/trees.ts';
+import { World } from './render/world.ts';
+import { SNOWPARK } from './course/snowpark.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
@@ -43,8 +40,8 @@ renderer.toneMappingExposure = DAWN.exposure;
 const sim = new SkierSim(), prev = new Snapshot().take(sim), curr = new Snapshot().take(sim), view = new Snapshot().take(sim);
 const input = new Input($('vue'), $('stick'), $('pop')), idle = noControls();
 const skier = new SkierModel(OUTFITS[0]), tracks = new Tracks(), spray = new Spray(Q.spray), flakes = new Flakes(touch ? 380 : 700);
-let forest: Forest;
-const pipeline = new Pipeline(renderer, Q.samples), cascades = new Cascades(), mirror = new Mirror(renderer, Q.mirror), fires = new Fires(), pond = new Pond(POWDER);
+let world: World | null = null;
+const pipeline = new Pipeline(renderer, Q.samples), cascades = new Cascades(), mirror = new Mirror(renderer, Q.mirror);
 for (const o of [sky.sky, sky.sun, sky.hemi]) reflects(o);
 pipeline.follow(skier.root);
 
@@ -83,7 +80,7 @@ function restart(go = true) {
   seenLandings = 0;
   prev.take(sim); curr.take(sim); view.take(sim);
   chase.snap(view);
-  flakes.cut(); pipeline.cut(); mirror.cut(); pond.reset();
+  flakes.cut(); pipeline.cut(); mirror.cut(); world?.pond?.reset();
   governor.pause();
   sticky = false;
   $('note').classList.remove('on');
@@ -126,21 +123,21 @@ function draw(dt: number, alpha: number) {
     chase.update(view, live, sim.landings, sim.lastJump?.impact ?? 0);
     skier.update(view, live, input.controls.steer);
     flakes.update(chase.cam.position, live, chase.cam.aspect);
-    if (mode === 'run') spray.upload();
+    if (mode === 'run') spray.upload(sim.course.centerX);
   }
   skier.root.updateMatrixWorld();
   sky.follow(view.pos);
-  forest.update(chase.cam.position.z);
+  world?.forest.update(chase.cam.position.z);
   air.uTime.value += live;
   pipeline.track(chase.cam, live);
   renderer.info.reset();
-  pond.update(renderer, view.pos, view.vel.length(), live);
+  world?.pond?.update(renderer, view.pos, view.vel.length(), live);
   if (!quiet) paint();
   if (!manual && dt > 0 && governor.sample(dt * 1000)) applyLevel();
 
   $('vit').textContent = (view.vel.length() * 3.6).toFixed(0);
-  $('reste').textContent = distanceLeft(-view.pos.z).toFixed(0);
-  $('alt').textContent = altitudeAt(view.pos.y).toFixed(0);
+  $('reste').textContent = distanceLeft(sim.course, -view.pos.z).toFixed(0);
+  $('alt').textContent = altitudeAt(sim.course, view.pos.y).toFixed(0);
   if (noteUntil > 0 && (noteUntil -= live) <= 0) $('note').classList.remove('on');
   frames++;
   const now = performance.now();
@@ -159,6 +156,7 @@ function draw(dt: number, alpha: number) {
       `réception      ${j ? `${j.result}${j.switched ? ' en switch' : ''}   skis ${d(j.off)}  corps ${d(j.tilt)}  pente ${d(j.slopeAngle)}  choc ${j.impact.toFixed(1)} m/s` : 'aucune'}`,
       `dernier saut   ${j ? `${j.airTime.toFixed(2)} s  ${j.distance.toFixed(0)} m  +${j.apex.toFixed(1)} m  lip ${(j.takeoffSpeed * 3.6).toFixed(0)} km/h` : 'aucun'}`,
       `inclinaison   ${d(sim.lean)}   dérapage ${d(sim.slip)}   appui ${sim.load.toFixed(2)} g   aide ${sim.assist ? 'oui' : 'non'}`,
+      ...(sim.course.rails.length ? [`rail           ${sim.ride.rail ? `${sim.ride.rail.id}   skis ${d(sim.ride.turn)}   balance ${d(sim.ride.sway)}` : sim.aim ? `vise ${sim.aim.id}` : sim.lastRail ? `dernier : ${sim.lastRail.id}  ${sim.lastRail.length.toFixed(1)} m  ${sim.lastRail.time.toFixed(2)} s  sortie ${d(sim.lastRail.out)}  ${sim.lastRail.end}` : 'aucun'}`] : []),
       `s ${sim.s.toFixed(1)} m   t ${sim.time.toFixed(1)} s   champ ${chase.verticalFov.toFixed(0)}°   ${fps.toFixed(0)} i/s`,
       `image ${LEVELS[governor.level].name}   appels ${renderer.info.render.calls}   triangles ${(renderer.info.render.triangles / 1000).toFixed(0)}k`,
     ].join('\n');
@@ -167,11 +165,12 @@ function draw(dt: number, alpha: number) {
 
 /** Dessine l'instant présent avec tous les effets. `still` : photo depuis un point de vue libre. */
 function paint(still = false) {
+  if (!world) return;
   const l = LEVELS[governor.level], cam = chase.cam;
   if (manual) mirror.cut();
   cascades.update(renderer, scene, sky.mood.light, view.pos, cam, manual);
   mirror.update(renderer, scene, view.pos, l.mirror);
-  pipeline.render(scene, cam, fires, fires.update(cam), still);
+  pipeline.render(scene, cam, world.fires, world.fires.update(cam), still);
 }
 
 function resize() {
@@ -185,28 +184,29 @@ function resize() {
 
 const loop = new Loop(tick, draw);
 
-/** Construit la montagne par étapes, pour que l'écran de départ s'affiche tout de suite. */
-async function build() {
+const COURSES: readonly Course[] = [BIG_AIR, SNOWPARK];
+
+/** Charge une piste. La précédente est libérée d'abord. */
+async function load(course: Course) {
+  const go = $<HTMLButtonElement>('go'), picks = COURSES.map((c) => $<HTMLButtonElement>(`piste-${c.id}`));
+  for (const b of [go, ...picks]) b.disabled = true;
+  COURSES.forEach((c, i) => picks[i].setAttribute('aria-checked', String(c === course)));
+  go.textContent = 'Préparation de la piste…';
   const breath = () => new Promise<void>((r) => setTimeout(r, 0));
-  const aniso = Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy());
-  const size = Math.min(Number(params.get('ombres')) || Q.shade, renderer.capabilities.maxTextureSize), terrain = buildTerrain(aniso);
-  const steps: Array<() => void | Promise<void>> = [
-    () => scene.add(terrain),
-    () => scene.add(buildMountains()),
-    () => { forest = new Forest(Q.trees, Q.near); scene.add(forest.group); },
-    () => scene.add(buildNets(aniso), buildStart(), buildFinish(), skier.root, tracks.mesh, spray.points, flakes.mesh, fires.group, pond.mesh),
-    () => {
-      forest.showAllFar();
-      const { view } = bakeShade(renderer, scene, sky.mood.light, size);
-      return bakeGround(renderer, terrain, view, size, aniso, breath);
-    },
-    () => {
-      spray.uniforms.uLit.value.copy(sky.mood.lightColor).multiplyScalar(1.25).lerp(sky.mood.fogWarm, 0.4);
-      spray.uniforms.uDark.value.copy(sky.mood.skyLight).multiplyScalar(0.62);
-    },
-  ];
-  for (const s of steps) { await s(); await breath(); }
+  await breath();
+  world?.dispose();
+  world = null;
+  sim.use(course); chase.course = course;
+  const aniso = Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy()), shade = Math.min(Number(params.get('ombres')) || Q.shade, renderer.capabilities.maxTextureSize);
+  world = await World.build(renderer, scene, sky, course, { trees: Q.trees, near: Q.near, shade, aniso }, breath);
+  spray.uniforms.uLit.value.copy(sky.mood.lightColor).multiplyScalar(1.25).lerp(sky.mood.fogWarm, 0.4);
+  spray.uniforms.uDark.value.copy(sky.mood.skyLight).multiplyScalar(0.62);
+  restart(false);
+  show('menu');
+  for (const b of [go, ...picks]) b.disabled = false;
+  store.set(course.id, 'piste');
 }
+scene.add(skier.root, tracks.mesh, spray.points, flakes.mesh);
 
 const press = () => {
   if ($<HTMLButtonElement>('go').disabled) return;
@@ -237,7 +237,7 @@ onPress('pause', 'pointerdown', () => show('pause'));
 input.onRestart = () => { if (mode !== 'menu') restart(); };
 input.onPause = () => { if (mode === 'run') show('pause'); else if (mode === 'pause') show('run'); };
 input.onAny = () => { if (sticky && touch) restart(); };
-addEventListener('keydown', (e) => { if (mode === 'menu' && ['KeyW', 'Space', 'Enter'].includes(e.code) && !e.repeat) { e.preventDefault(); press(); } });
+addEventListener('keydown', (e) => { if (e.target instanceof HTMLButtonElement && e.target.id !== 'go') return; if (mode === 'menu' && ['KeyW', 'Space', 'Enter'].includes(e.code) && !e.repeat) { e.preventDefault(); press(); } });
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'run' && !manual) show('pause'); });
 addEventListener('resize', resize);
 
@@ -259,10 +259,11 @@ $('debug').hidden = !debug;
   if (want && LEVELS[Number(want)]) governor.force(Number(want));
 }
 applyLevel();
-await build();
-restart(false);
-show('menu');
-$<HTMLButtonElement>('go').disabled = false;
+{
+  const want = params.get('piste') ?? store.get('piste');
+  await load(COURSES.find((c) => c.id === want) ?? BIG_AIR);
+}
+for (const c of COURSES) onPress(`piste-${c.id}`, 'pointerup', () => { if (sim.course !== c && !$<HTMLButtonElement>('go').disabled) void load(c); });
 $('go').focus({ preventScroll: true });
 if (manual) loop.advance(0);
 else loop.run();
@@ -271,6 +272,8 @@ else loop.run();
 declare global { interface Window { offaxis: unknown } }
 window.offaxis = {
   sim, chase, input, renderer, scene, skier, view, air,
+  /** change de piste */
+  load: (id: string) => load(COURSES.find((c) => c.id === id) ?? BIG_AIR),
   /** photo depuis un point de vue libre, relatif au skieur */
   peek(dx: number, dy: number, dz: number, fov = 30) {
     const c = chase.cam, f = c.fov;
@@ -291,7 +294,10 @@ window.offaxis = {
   /** dessine l'instant présent */
   render: () => loop.advance(0),
   state: () => ({
-    mode, level: governor.level, s: sim.s, x: sim.pos.x, y: sim.pos.y, z: sim.pos.z, kmh: sim.speed * 3.6, grounded: sim.grounded, air: sim.airTime, lean: sim.lean, slip: sim.slip, yaw: sim.yaw,
+    // rail en cours : angles en degrés, et écart réel entre la semelle de chaque ski et le tube (m, négatif = dedans)
+    rail: sim.ride.rail && { id: sim.ride.rail.id, t: sim.ride.t, turn: deg(sim.ride.turn), sway: deg(sim.ride.sway), time: sim.ride.time, gap: skier.gaps(sim.ride.rail) },
+    lastRail: sim.lastRail && { ...sim.lastRail, on: deg(sim.lastRail.on), off: deg(sim.lastRail.off), out: deg(sim.lastRail.out) }, rails: sim.rails, railHits: sim.railHits, aim: sim.aim?.id ?? null,
+    mode, piste: sim.course.id, level: governor.level, s: sim.s, x: sim.pos.x, y: sim.pos.y, z: sim.pos.z, kmh: sim.speed * 3.6, grounded: sim.grounded, air: sim.airTime, lean: sim.lean, slip: sim.slip, yaw: sim.yaw,
     load: sim.load, crouch: sim.crouch, tuck: sim.tuck, landings: sim.landings, jump: sim.lastJump, finished: sim.finished, time: sim.time, max: sim.maxSpeed * 3.6, fps,
     // phase 2 : rotation en cours (angles en degrés), pop et réception
     axis: sim.rot.axis, axisTilt: deg(sim.rot.tilt), phi: deg(sim.rot.phiDone + sim.rot.phi), psi: deg(sim.rot.psi), degrees: deg(sim.rot.total), inverted: sim.rot.inverted,

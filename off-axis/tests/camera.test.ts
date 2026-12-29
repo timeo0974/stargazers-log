@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Euler, Quaternion, Vector3 } from 'three';
 import { ChaseCamera } from '../src/camera/chase.ts';
-import { height } from '../src/course/course.ts';
+import { height } from '../src/course/big-air.ts';
 import { noControls, SkierSim } from '../src/physics/skier.ts';
 import { Snapshot } from '../src/physics/view.ts';
 import { pilots } from '../tools/tune.ts';

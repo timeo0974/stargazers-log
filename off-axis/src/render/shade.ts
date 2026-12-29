@@ -1,18 +1,22 @@
 import { DepthTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, OrthographicCamera as Ortho, RGFormat, ShaderMaterial, UnsignedByteType, Matrix3, Matrix4, MeshDepthMaterial, OrthographicCamera, UnsignedIntType, Vector3, WebGLRenderTarget, DoubleSide, NearestFilter, type Object3D, type Scene, type WebGLRenderer } from 'three';
 import { air, GROUND_UV } from './atmosphere.ts';
-import { baseHeight, S_MAX, S_MIN } from '../course/course.ts';
+import type { Course } from '../course/course.ts';
 
 export const SHADE_LAYER = 3, RELIEF_LAYER = 2;
 /** Marque un objet fixe comme projetant une ombre dans la carte précalculée. */
 export const castsShade = <T extends Object3D>(o: T) => { o.layers.enable(SHADE_LAYER); return o; };
 
+/** cartes de la piste chargée, libérées quand on en change */
+const made: WebGLRenderTarget[] = [];
+
 /**
  * Une seule carte de profondeur, vue du soleil, pour toute la piste. Elle est rendue une fois par ambiance.
  * La caméra est alignée sur la piste : 1,4 km tient dans une texture longue et étroite.
  */
-export function bakeShade(renderer: WebGLRenderer, scene: Scene, light: Vector3, long: number) {
-  const s0 = S_MIN, s1 = S_MAX - 60, half = 78;
-  const a = new Vector3(0, baseHeight(s0), -s0), b = new Vector3(0, baseHeight(s1), -s1);
+export function bakeShade(renderer: WebGLRenderer, scene: Scene, course: Course, light: Vector3, long: number) {
+  for (const t of made.splice(0)) { t.depthTexture?.dispose(); t.dispose(); }
+  const s0 = course.sMin, s1 = course.sMax - 60, half = 78;
+  const a = new Vector3(0, course.baseHeight(s0), -s0), b = new Vector3(0, course.baseHeight(s1), -s1);
   const mid = a.clone().add(b).multiplyScalar(0.5), axis = b.clone().sub(a);
   const len = axis.length();
   axis.normalize();
@@ -29,6 +33,7 @@ export function bakeShade(renderer: WebGLRenderer, scene: Scene, light: Vector3,
     const w = size / 8, depth = new DepthTexture(w, size, renderer.capabilities.isWebGL2 ? FloatType : UnsignedIntType);
     depth.minFilter = depth.magFilter = NearestFilter;
     const rt = new WebGLRenderTarget(w, size, { depthTexture: depth });
+    made.push(rt);
     cam.layers.set(layer);
     renderer.setRenderTarget(rt);
     renderer.clear();
@@ -88,6 +93,7 @@ void main() {
 export async function bakeGround(renderer: WebGLRenderer, terrain: Object3D, view: Matrix3, long: number, aniso: number, breath: () => Promise<void>) {
   const rt = new WebGLRenderTarget(long / 8, long, { format: RGFormat, type: UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
   rt.texture.anisotropy = aniso;
+  made.push(rt);
   const mat = new ShaderMaterial({ vertexShader: BAKE_VERT, fragmentShader: BAKE_FRAG, side: DoubleSide, depthTest: false, depthWrite: false, uniforms: { ...air, uLightView: { value: view } } });
   const cam = new Ortho(), auto = renderer.autoClear;
   const chunks = terrain.children.filter((o): o is Mesh => o instanceof Mesh);

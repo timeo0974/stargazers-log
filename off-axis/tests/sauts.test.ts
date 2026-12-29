@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Vector3 } from 'three';
-import { centerX, height, KICKERS } from '../src/course/course.ts';
+import { centerX, height, KICKERS } from '../src/course/big-air.ts';
 import { deg, rad, wrapAngle } from '../src/course/maths.ts';
 import { AIR, FALL, POP } from '../src/physics/constants.ts';
 import type { JumpInfo, SkierSim } from '../src/physics/skier.ts';
