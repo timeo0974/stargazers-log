@@ -1,6 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { centerX, FINISH_S, height, KICKERS, netOffset, normalAt, START_S } from '../course/course.ts';
-import { clamp, damp, lerp, sat, smooth, wrapAngle } from '../course/maths.ts';
+import { clamp, damp, lerp, rad, sat, smooth, wrapAngle } from '../course/maths.ts';
 import { AirRotation, noKeys, type AirKeys, type Axis } from './air.ts';
 import { AIR, CARVE, DT, FALL, G, GLIDE, LAND, LEGS, POP, SKID, STICK } from './constants.ts';
 
@@ -104,6 +104,10 @@ export class SkierSim {
   private slide = 0;
   private scrub = 0;
   private fromSwitch = false;
+  /** depuis combien de temps W (ou le joystick levé) est tenu */
+  private upFor = 0;
+  /** point de chute prévu */
+  private readonly spot = { vel: new Vector3(), normal: new Vector3(0, 1, 0) };
   private look = 0;
   lean = 0;
   private leanVel = 0;
@@ -159,7 +163,7 @@ export class SkierSim {
     this.lastJump = null;
     this.landings = this.netHits = this.falls = 0;
     this.switch = this.fromSwitch = false;
-    this.charge = this.ttl = this.slide = this.scrub = this.look = 0;
+    this.charge = this.ttl = this.slide = this.scrub = this.look = this.upFor = 0;
     this.fall = -1;
     this.pop = noPop();
     this.rot.reset();
@@ -187,6 +191,7 @@ export class SkierSim {
   step(c: Controls) {
     if (!this.running) { this.legs(LEGS.stand); this.stand(this.q); return; }
     this.time += DT;
+    this.upFor = c.air.front || c.air.up ? this.upFor + DT : 0;
     if (!this.finished && this.s >= FINISH_S) this.finishedAt = this.time;
 
     // Après la ligne, le skieur s'arrête tout seul en dérapage.
@@ -368,7 +373,7 @@ export class SkierSim {
     this.fromSwitch = this.switch;
     this.predict();
     const big = this.takeoffKicker >= 0 || this.ttl > AIR.bigAir;
-    this.rot.start(this.q, this.vel, keys, 1 + POP.spin * (this.takeoffKicker >= 0 ? this.pop.strength : 0), big || hop, big);
+    this.rot.start(this.q, this.vel, keys, 1 + POP.spin * (this.takeoffKicker >= 0 ? this.pop.strength : 0), big || hop, big, this.upFor > 0 && this.upFor <= AIR.fresh);
   }
 
   /** Estime le temps restant avant la neige en prolongeant la trajectoire. */
@@ -380,7 +385,11 @@ export class SkierSim {
       v.x -= v.x * k * h; v.y -= (G + v.y * k) * h; v.z -= v.z * k * h;
       p.addScaledVector(v, h);
       const now = p.y - height(p.x, p.z);
-      if (now <= 0) { this.ttl = (i + gap / Math.max(gap - now, 1e-6)) * h; return; }
+      if (now <= 0) {
+        this.ttl = (i + gap / Math.max(gap - now, 1e-6)) * h;
+        this.spot.vel.copy(v); normalAt(p.x, p.z, this.spot.normal);
+        return;
+      }
       gap = now;
     }
     this.ttl = 7;
@@ -401,7 +410,7 @@ export class SkierSim {
     // la prévision est refaite vingt fois par seconde ; entre deux, on décompte
     this.ttl = Math.max(0, this.ttl - DT);
     if ((this.look = (this.look + 1) % 6) === 0) this.predict();
-    rot.step(keys, vel, this.airTime, this.ttl, this.assist);
+    rot.step(keys, vel, this.airTime, this.ttl, this.assist, this.spot);
     this.q.copy(rot.q);
     this.offset.copy(rot.offset);
     const stretch = this.pop.strength > 0 && this.airTime < 0.28;
@@ -429,7 +438,7 @@ export class SkierSim {
     const slip = Math.atan2(_f.dot(_r.crossVectors(_d, n)), _f.dot(_d));
     const back = Math.abs(slip) > Math.PI / 2, off = back ? wrapAngle(slip + Math.PI) : slip, dev = Math.abs(off);
     const real = this.airTime > 0.25;
-    const result: Result = dev > LAND.clean || tilt > LAND.lean ? 'chute' : dev > LAND.perfect || tilt > LAND.leanPerfect ? 'correcte' : 'parfaite';
+    const result: Result = dev > LAND.clean || tilt > LAND.lean ? 'chute' : dev > LAND.perfect || tilt > LAND.leanPerfect || Math.abs(rot.miss) > LAND.perfect ? 'correcte' : 'parfaite';
     const course = Math.atan2(vel.x, -vel.z);
 
     this.grounded = true;
@@ -446,7 +455,7 @@ export class SkierSim {
         slopeAngle: Math.asin(clamp(impact / Math.max(speed, 0.1), 0, 1)),
         kicker: this.takeoffKicker,
         result, off: dev, tilt, switched: back, fromSwitch: this.fromSwitch,
-        axis: rot.axis, axisTilt: rot.tilt, phi: rot.phiDone + rot.phi, psi: rot.psi, total: rot.total, inverted: rot.inverted, aided: rot.aided, pop: this.pop,
+        axis: rot.axis, axisTilt: rot.tilt, phi: rot.phiDone + rot.phi, psi: rot.psi, total: rot.total, inverted: rot.inverted, aided: Math.sign(rot.aided || 1) * rot.helped, pop: this.pop,
       };
       this.landings++;
     }
@@ -459,7 +468,8 @@ export class SkierSim {
       this.skid = dev / SKID.angle;
       this.skidSide = Math.sign(off) || 1;
     } else this.yaw = course;
-    const wrong = Math.max(sat((dev - LAND.perfect) / (LAND.clean - LAND.perfect)), sat((tilt - LAND.leanPerfect) / (LAND.lean - LAND.leanPerfect)));
+    const lost = Math.max(tilt, Math.abs(rot.miss) + rad(13));
+    const wrong = Math.max(sat((dev - LAND.perfect) / (LAND.clean - LAND.perfect)), sat((lost - LAND.leanPerfect) / (LAND.lean - LAND.leanPerfect)));
     this.slide = result === 'correcte' ? 0.7 : 0;
     this.scrub = result === 'correcte' ? -Math.log(1 - lerp(0.05, LAND.scrub, wrong)) / 0.7 : 0;
     // l'écart restant entre le corps en l'air et la position debout se referme en un instant

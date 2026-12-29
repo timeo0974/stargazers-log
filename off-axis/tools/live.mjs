@@ -79,7 +79,7 @@ if (only !== 'clavier') {
   await second('#pause'); await page.tap('#go'); await wait(100);
   check('Reprendre', (await state(page)).mode === 'run');
   // en l'air : POP au pouce droit, figures au joystick ; [décalage du pouce gauche, durée, axe attendu]
-  const [px, py] = await box('#pop'), tricks = { spin: [55, 0, 0.8], backflip: [0, 55, 0.35], frontflip: [0, -55, 0.35], cork: [40, 40, 0.5], bio: [40, -40, 0.5] };
+  const [px, py] = await box('#pop'), tricks = { spin: [55, 0, 0.8], backflip: [0, 55, 1.15], frontflip: [0, -55, 1.1], cork: [40, 40, 1.25], bio: [40, -40, 1.25] };
   const points = (type, list) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: list.map(([x, y, id]) => ({ x, y, id })) });
   for (const [axis, [dx, dy, hold]] of Object.entries(tricks)) {
     await second('#pause'); await page.tap('#re'); await go(0.1);
@@ -97,6 +97,17 @@ if (only !== 'clavier') {
     st = await state(page); while (!st.grounded) { await go(0.05); st = await state(page); }
     const l = st.landing;
     check(`doigt : POP puis ${axis}`, charge > 0.95 && pop === 'parfait' && l.axis === axis && l.inverted === (axis === 'spin' ? 0 : 1), `charge ${charge.toFixed(2)}, pop ${pop}, ${l.axis} ${l.degrees.toFixed(0)}°, tête en bas ${l.inverted}, ${l.result}`);
+  }
+  // joystick resté vers le haut pour le schuss, puis glissé sur le côté : un spin, jamais un bio
+  for (const [name, up, dx, dy] of [['à fond', -56, 56, -8], ['à moitié', -26, 52, -24], ['en arc de cercle', -56, 50, -22]]) {
+    await second('#pause'); await page.tap('#re'); await go(0.1);
+    await touch('touchStart', 110, 640); await touch('touchMove', 110, 640 + up);
+    let st = await state(page); while (st.grounded || st.s < LIPS[0] - 1) { await go(st.s < LIPS[0] - 70 ? 0.25 : 1 / 60); st = await state(page); }
+    await go(0.15);
+    for (let k = 1; k <= 8; k++) { const a = (k / 8) * Math.PI / 2; await touch('touchMove', 110 + dx * Math.sin(a), 640 + dy + (up - dy) * Math.cos(a)); await go(1 / 60); }
+    await go(0.65); await touch('touchEnd');
+    st = await state(page); while (!st.grounded) { await go(0.05); st = await state(page); }
+    check(`doigt : schuss ${name}, puis glissé sur le côté`, st.landing.axis === 'spin' && st.landing.inverted === 0, `${st.landing.axis} ${st.landing.degrees.toFixed(0)}°, ${st.landing.result}`);
   }
   check('doigt jamais confisqué par le navigateur', !(await page.evaluate(() => window.annule)));
   check('page non défilée', await page.evaluate(() => scrollX === 0 && scrollY === 0 && document.documentElement.scrollWidth <= innerWidth));

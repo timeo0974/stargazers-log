@@ -90,6 +90,9 @@ export const AIR = {
   spin: rad(292),
   spinOpen: rad(185),
   flip: rad(240),
+  /** touche de flip relâchée : freinage moyen du corps ouvert (1/s), et sa part qui dépend de la posture (debout = plus, tête en bas = moins) */
+  openDrag: 2,
+  openSpot: 0.7,
   /** vrille pendant une bascule (cork, bio, flatspin) */
   twist: rad(232),
   /** touche lâchée : vitesse du corps ouvert, qui s'éteint ensuite */
@@ -110,6 +113,8 @@ export const AIR = {
   /** dépassement toléré avant de repartir pour un tour de plus */
   settle: rad(25),
   regrip: rad(60),
+  /** W pressé dans ce délai avant le lip compte pour un bio (s) */
+  fresh: 0.3,
   spinMemory: rad(90),
   /** part de la trajectoire suivie par l'axe du corps pendant une bascule, puis pendant une vrille */
   followFlip: 0.25,
@@ -123,7 +128,7 @@ export const AIR = {
 } as const;
 
 /** Aide à la réception : légère, et jamais pour un saut raté. */
-export const AID = { time: 0.5, max: rad(20), rate: rad(62), lost: rad(50) } as const;
+export const AID = { time: 0.5, max: rad(20), flip: rad(25), rate: rad(62), lost: rad(50) } as const;
 
 export const LAND = {
   perfect: rad(17),

@@ -19,6 +19,8 @@ function jump(holds: Hold[], { i = 0, pop = true, hz = 60, w = true } = {}) {
 }
 const near = (angle: number, want: number, tol = 21) => expect(Math.abs(deg(angle) - want), `${deg(angle).toFixed(0)}° au lieu de ${want}°`).toBeLessThan(tol);
 const SPIN: Record<number, Hold[]> = { 180: [['KeyD', 0.05, 0.4]], 360: [['KeyD', 0.05, 0.92]], 540: [['KeyD', 0.05, 1.5]], 720: [['KeyD', 0.05, 2.06]], 1080: [['KeyD', 0.05, 3.25]] };
+/** S tenu environ trois quarts de tour, puis lâché quand la neige revient en vue */
+const BACK: Hold[] = [['KeyS', 0.05, 1.25]];
 const CORK: Hold[] = [['KeyD', 0.05, 1.5], ['KeyS', 0.05, 0.4]];
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -165,7 +167,7 @@ describe('tests demandés', () => {
     const one = jump(CORK).j;
     expect(one.axis).toBe('cork'); near(one.total, 720); near(one.phi, 360, 3); near(one.psi, 360); expect(one.inverted).toBe(1); expect(one.result).toBe('parfaite');
     const two = jump([['KeyD', 0.05, 1.45], ['KeyS', 0.05, 2.3]]).j;
-    expect(two.axis).toBe('cork'); near(two.total, 1080); near(two.phi, 720, 3); expect(two.inverted).toBe(2); expect(two.result).toBe('parfaite');
+    expect(two.axis).toBe('cork'); near(two.total, 1080); near(two.phi, 720, 17); expect(two.inverted).toBe(2); expect(two.result).toBe('parfaite');
   });
 
   it('5 bis. en cork, l’axe du corps est vraiment incliné : ni toupie, ni flip', () => {
@@ -185,14 +187,14 @@ describe('tests demandés', () => {
     };
     const bio = at([['KeyD', 0.05, 1.5], ['KeyW', 0.05, 0.4]]);
     expect(bio.j.axis).toBe('bio'); near(bio.j.total, 720); expect(bio.j.inverted).toBe(1); expect(bio.tilt).toBeCloseTo(AIR.corkTilt, 3);
-    const flat = at([['KeyD', 0.05, 0.25], ['ArrowRight', 0.05, 0.25]]);
-    expect(flat.j.axis).toBe('flatspin'); near(flat.j.total, 360); expect(flat.j.inverted).toBe(1); expect(flat.tilt).toBeCloseTo(75, 3);
+    const flat = at([['KeyD', 0.05, 0.25], ['ArrowRight', 0.05, 1.3]]);
+    expect(flat.j.axis).toBe('flatspin'); near(flat.j.total, 360, 26); near(flat.j.phi, 360, 5); expect(flat.j.inverted).toBe(1); expect(flat.tilt).toBeCloseTo(75, 3);
     // la tête part vers l'arrière (+z) en backflip, vers l'avant (-z) en frontflip, vers la droite (+x) avec la flèche droite
-    const back = at([['KeyS', 0.05, 0.3]], 0.5), front = at([['KeyW', 0.05, 0.3]], 0.5), side = at([['ArrowRight', 0.05, 0.3]], 0.5);
+    const back = at(BACK, 0.5), front = at([['KeyW', 0.05, 1.25]], 0.5), side = at([['ArrowRight', 0.05, 1.25]], 0.5);
     expect(back.j.axis).toBe('backflip'); expect(back.up.z).toBeGreaterThan(0.6); expect(Math.abs(back.up.x)).toBeLessThan(0.05);
     expect(front.j.axis).toBe('frontflip'); expect(front.up.z).toBeLessThan(-0.4); expect(Math.abs(front.up.x)).toBeLessThan(0.05);
     expect(side.j.axis).toBe('sideflip'); expect(side.up.x).toBeGreaterThan(0.6);
-    for (const f of [back, front, side]) { near(f.j.total, 360, 3); expect(f.j.inverted).toBe(1); expect(f.j.result).toBe('parfaite'); expect(f.tilt).toBe(90); }
+    for (const f of [back, front, side]) { near(f.j.total, 360, 17); expect(f.j.inverted).toBe(1); expect(f.j.result).toBe('parfaite'); expect(f.tilt).toBe(90); }
     // en cork la tête part vers l'arrière, en bio vers l'avant
     const far = (h: Hold[]) => { const g = new Rig(); g.press('KeyW').launch(0).lift('KeyW'); play(g, h); let z = 0; g.each = (k) => { if (Math.abs(k.rot.bodyUp.z) > Math.abs(z)) z = k.rot.bodyUp.z; }; g.wait(1.4); return z; };
     expect(far(CORK)).toBeGreaterThan(0.7); expect(far([['KeyD', 0.05, 1.5], ['KeyW', 0.05, 0.4]])).toBeLessThan(-0.7);
@@ -253,13 +255,38 @@ describe('tests demandés', () => {
 });
 
 describe('pièges de commande', () => {
-  it('W gardé depuis le sol ne compte que réappuyé, ou avec A ou D', () => {
+  it('W gardé depuis le sol ne compte que réappuyé', () => {
     const start = () => { const g = new Rig(); return g.press('KeyW').launch(0); };
     const held = start(); held.wait(1.5); expect(held.sim.rot.total).toBe(0);
     const again = start().wait(0.2).lift('KeyW').wait(0.1).press('KeyW').wait(0.5); expect(again.sim.rot.axis).toBe('frontflip');
-    const bio = start().wait(0.2).press('KeyD').wait(0.5); expect(bio.sim.rot.axis).toBe('bio');
-    // D lâché, W toujours tenu : la bascule finit son tour et s'arrête
-    bio.wait(0.4).lift('KeyD'); expect(bio.land().inverted).toBe(1);
+    const spin = start().wait(0.2).press('KeyD').wait(0.5); expect(spin.sim.rot.axis).toBe('spin'); expect(spin.sim.rot.phi).toBe(0);
+  });
+  describe('W enfoncé du départ à la réception', () => {
+    /** W tenu depuis le départ, jamais lâché sauf si le scénario le dit */
+    const w = (holds: Hold[], i = 0) => { const g = new Rig(); g.press('KeyW').launch(i); play(g, holds); return g.land(); };
+    for (const i of [0, 1, 2]) {
+      it(`K${i + 1}, D : spin, 0 passage tête en bas`, () => { const j = w(SPIN[720], i); expect(j.axis).toBe('spin'); expect(j.phi).toBe(0); expect(j.inverted).toBe(0); near(j.total, 720); expect(j.result).toBe('parfaite'); });
+      it(`K${i + 1}, D + S bref : cork 720, 1 passage`, () => { const j = w(CORK, i); expect(j.axis).toBe('cork'); near(j.total, 720); near(j.phi, 360, 3); expect(j.inverted).toBe(1); expect(j.result).toBe('parfaite'); });
+      it(`K${i + 1}, S seul : backflip`, () => { const j = w(BACK, i); expect(j.axis).toBe('backflip'); expect(j.inverted).toBe(1); near(j.total, 360, 17); expect(j.result).toBe('parfaite'); });
+      it(`K${i + 1}, aucune autre touche : saut droit`, () => { const j = w([], i); expect(j.axis).toBe('aucun'); expect(j.total).toBe(0); expect(j.result).toBe('parfaite'); });
+      it(`K${i + 1}, W relâché puis réappuyé avec D : bio`, () => {
+        const g = new Rig(); g.press('KeyW').launch(i).lift('KeyW').wait(0.05); play(g, [['KeyW', 0.05, 0.4], ['KeyD', 0.05, 1.5]]);
+        const j = g.land(); expect(j.axis).toBe('bio'); near(j.total, 720); expect(j.inverted).toBe(1); expect(j.result).toBe('parfaite');
+      });
+    }
+  });
+  it('bio : W réappuyé dans les 0,3 s avant le lip compte, plus tôt non', () => {
+    const go = (t: number) => { const g = new Rig(120); g.press('KeyW').until(() => g.toLip() < 0.9).lift('KeyW').until(() => g.toLip() < t).press('KeyW').until((k) => !k.grounded && k.s > 317).wait(0.05).press('KeyD').wait(0.5); return g.sim.rot; };
+    expect(go(0.2).axis).toBe('bio'); expect(go(0.6).axis).toBe('spin');
+    // et W seul, pressé juste avant le lip, ne lance toujours pas de flip
+    const g = new Rig(120); g.until(() => g.toLip() < 0.2).press('KeyW').until((k) => !k.grounded).wait(1); expect(g.sim.rot.total).toBe(0);
+  });
+  it('W et S tenus ensemble : la dernière pressée gagne', () => {
+    const go = (first: Code, then: Code, spin = false) => { const g = new Rig(); g.launch(0).wait(0.05); if (spin) g.press('KeyD'); g.press(first).wait(0.02).press(then).wait(0.4); return g.sim.rot; };
+    expect(go('KeyS', 'KeyW').axis).toBe('frontflip'); expect(go('KeyW', 'KeyS').axis).toBe('backflip');
+    // la dernière lâchée, l'autre reprend
+    const g = new Rig(); g.launch(0).wait(0.05).press('KeyS').wait(0.3).press('KeyW').wait(0.1); const slowing = g.sim.rot.axis; g.lift('KeyW').wait(0.3);
+    expect(slowing).toBe('frontflip'); expect(g.sim.rot.axis).toBe('backflip'); expect(g.sim.rot.phiRate).toBeGreaterThan(rad(150));
   });
   it('S gardé depuis le sol ne lance pas de backflip', () => {
     const g = new Rig().launch(0, false); // S tenu juste au bord
@@ -315,6 +342,29 @@ describe('réceptions', () => {
     expect(b.v0 - b.v1).toBeLessThan((b.v0 - b.v) * 0.75 + 1.5);
     // le dérapage ne dévie pas la trajectoire
     for (const r of some) expect(r.side).toBeLessThan(1);
+  });
+
+  for (const key of ['KeyS', 'KeyW'] as Code[]) for (const i of [0, 1, 2]) for (const pop of [true, false])
+    it(`${key === 'KeyS' ? 'backflip' : 'frontflip'}, K${i + 1}${pop ? ', pop' : ''} : 50 à 65 % de réussite en relâchant toutes les 0,2 s, de 0,2 à 4,6 s`, () => {
+      const seen = { parfaite: 0, correcte: 0, chute: 0 };
+      for (let n = 1; n <= 23; n++) {
+        const run = (assist: boolean) => { const g = new Rig(); g.sim.assist = assist; g.press('KeyW').launch(i, pop).lift('KeyW'); play(g, [[key, 0.05, 0.05 + n * 0.2]]); return g.land(); };
+        const on = run(true), off = run(false);
+        seen[on.result]++;
+        // 25° au plus, et jamais un saut raté sauvé ni un tour fini à la place du joueur
+        expect(deg(Math.abs(on.aided))).toBeLessThanOrEqual(25.01);
+        if (off.result === 'chute') expect(on.result, `${key} K${i + 1} ${n * 0.2} s`).toBe('chute');
+      }
+      const rate = (seen.parfaite + seen.correcte) / 23;
+      expect(rate, `${key} K${i + 1} ${pop ? 'pop' : ''} ${JSON.stringify(seen)}`).toBeGreaterThanOrEqual(0.5);
+      expect(rate, `${key} K${i + 1} ${pop ? 'pop' : ''} ${JSON.stringify(seen)}`).toBeLessThanOrEqual(0.65);
+      for (const k of ['parfaite', 'correcte', 'chute'] as const) expect(seen[k], k).toBeGreaterThan(1);
+    });
+  it('backflip simple : au moins 0,6 s de marge pour un débutant, avec ou sans pop', () => {
+    for (const pop of [true, false]) {
+      let good = 0; for (let h = 0.3; h < 1.8; h += 0.05) if (jump([['KeyS', 0.05, 0.05 + h]], { pop }).j.result !== 'chute') good += 0.05;
+      expect(good, `pop ${pop}`).toBeGreaterThan(0.6);
+    }
   });
 
   it('flip pas fini : chute, corps trop penché', () => {

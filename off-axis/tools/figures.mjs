@@ -12,7 +12,7 @@ export const TRICKS = {
   spin720: { keys: [['KeyD', 0.05, 2.08]], at: [0.12, 0.45, 0.8, 1.15, 1.5, 1.95, 3.3] },
   cork720: { keys: [['KeyD', 0.05, 1.5], ['KeyS', 0.05, 0.4]], at: [0.12, 0.45, 0.7, 0.95, 1.2, 1.5, 3.0] },
   bio720: { keys: [['KeyD', 0.05, 1.5], ['KeyW', 0.05, 0.4]], at: [0.12, 0.45, 0.7, 0.95, 1.2, 1.5, 3.0] },
-  backflip: { keys: [['KeyS', 0.05, 0.4]], at: [0.12, 0.4, 0.65, 0.9, 1.15, 1.45, 3.0] },
+  backflip: { keys: [['KeyS', 0.05, 1.25]], at: [0.12, 0.4, 0.65, 0.9, 1.15, 1.45, 3.0] },
 };
 const size = format === 'portrait' ? { width: 450, height: 800 } : { width: 960, height: 540 };
 const srv = await serve();

@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { clamp, damp, lerp, rad, sat, smooth, wrapAngle } from '../course/maths.ts';
-import { AID, AIR, DT } from './constants.ts';
+import { AID, AIR, DT, LAND } from './constants.ts';
 
 /** Familles de rotation, nommées par leur axe. Le nom complet de la figure viendra en phase 4. */
 export type Axis = 'aucun' | 'spin' | 'cork' | 'bio' | 'flatspin' | 'sideflip' | 'backflip' | 'frontflip';
@@ -13,15 +13,23 @@ export interface AirKeys {
   front: boolean;
   /** S (vers l'arrière) */
   back: boolean;
+  /** dernière des deux pressée : 1 = W, -1 = S. Si les deux sont tenues, c'est elle qui gagne. */
+  last: number;
+  /** le schuss est demandé, même à moitié : un joystick à peine levé compte comme un W gardé depuis le sol */
+  up: boolean;
   /** flèche gauche = -1, droite = +1 */
   side: number;
   /** flèche bas : demi-vitesse */
   slow: boolean;
 }
-export const noKeys = (): AirKeys => ({ spin: 0, front: false, back: false, side: 0, slow: false });
+export const noKeys = (): AirKeys => ({ spin: 0, front: false, back: false, last: 0, up: false, side: 0, slow: false });
+
+/** Où le skieur va retomber : direction de la vitesse et normale de la neige. */
+export interface Spot { vel: Vector3; normal: Vector3 }
 
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), TURN = Math.PI * 2;
-const _q = new Quaternion(), _k = new Quaternion(), _t = new Quaternion(), _v = new Vector3(), _f = new Vector3(), _r = new Vector3(), _u = new Vector3();
+const _q = new Quaternion(), _k = new Quaternion(), _t = new Quaternion(), _v = new Vector3(), _f = new Vector3(), _r = new Vector3(), _u = new Vector3(), _b = new Quaternion();
+const OPPOSITE: Partial<Record<Axis, Axis>> = { backflip: 'frontflip', frontflip: 'backflip' };
 
 /**
  * Orientation complète du skieur en l'air :
@@ -53,8 +61,10 @@ export class AirRotation {
   group = 0;
   /** un peu plus rapide après un pop réussi */
   boost = 1;
-  /** l'aide peut encore corriger ça, en radians */
+  /** l'aide peut encore corriger ça sur la vrille, en radians */
   aid = 0;
+  /** … et ce qu'elle a corrigé sur la bascule */
+  private aidFlip = 0;
   aided = 0;
   /** sens de vrille voulu (touche active), pour les bras et la tête */
   want = 0;
@@ -67,6 +77,7 @@ export class AirRotation {
   private readonly base = new Quaternion();
   // touches déjà enfoncées au décollage
   private heldSpin = 0; private heldSide = 0; private heldFront = false; private heldBack = false;
+  private freshFront = false;
   private tricks = false;
   private big = false;
 
@@ -76,21 +87,22 @@ export class AirRotation {
 
   reset() {
     this.q.identity(); this.offset.set(0, 0, 0); this.axis = 'aucun'; this.dir.set(0, 1, 0); this.tilt = 0;
-    this.phi = this.phiRate = this.phiDone = this.psi = this.psiRate = this.inverted = this.group = this.aid = this.aided = this.want = 0;
+    this.phi = this.phiRate = this.phiDone = this.psi = this.psiRate = this.inverted = this.group = this.aid = this.aided = this.aidFlip = this.want = 0;
     this.under = this.flipping = false; this.boost = 1;
   }
 
   /**
    * @param tricks faux sur une simple bosse : tourner ne doit pas y lancer de vrille
+   * @param fresh W vient d'être pressé, juste avant le lip : il compte avec A ou D
    * @param big vrai saut : une touche A ou D gardée depuis le sol finit par compter
    */
-  start(ground: Quaternion, vel: Vector3, keys: AirKeys, boost: number, tricks: boolean, big: boolean) {
+  start(ground: Quaternion, vel: Vector3, keys: AirKeys, boost: number, tricks: boolean, big: boolean, fresh = false) {
     this.reset();
     this.boost = boost;
     this.tricks = tricks;
     this.big = big;
     this.aid = AID.max;
-    this.heldSpin = keys.spin; this.heldSide = keys.side; this.heldFront = keys.front; this.heldBack = keys.back;
+    this.heldSpin = keys.spin; this.heldSide = keys.side; this.heldFront = keys.front || keys.up; this.freshFront = fresh; this.heldBack = keys.back;
     this.head = Math.atan2(vel.x, -vel.z);
     this.pitch = Math.atan2(vel.y, Math.hypot(vel.x, vel.z));
     this.follow = 1;
@@ -158,25 +170,33 @@ export class AirRotation {
    * Un pas à 120 Hz.
    * @param ttl temps estimé avant la réception
    * @param assist aide à la réception
+   * @param spot où l'on va retomber, pour que l'aide ne sauve jamais un saut déjà raté
    */
-  step(keys: AirKeys, vel: Vector3, airTime: number, ttl: number, assist: boolean) {
+  step(keys: AirKeys, vel: Vector3, airTime: number, ttl: number, assist: boolean, spot?: Spot) {
     // --- 1. touches : ce qui était enfoncé au sol ne compte pas tout de suite
     if (keys.spin !== this.heldSpin) this.heldSpin = 0;
     if (keys.side !== this.heldSide) this.heldSide = 0;
-    if (!keys.front) this.heldFront = false;
+    if (!keys.front && !keys.up) this.heldFront = false;
     if (!keys.back) this.heldBack = false;
     if (airTime >= AIR.grace && this.big) this.heldSpin = this.heldSide = 0;
     const spin = this.tricks && !this.heldSpin ? keys.spin : 0, side = this.tricks && !this.heldSide ? keys.side : 0;
-    // W ou S gardé depuis le sol : seulement avec A ou D
-    const front = this.tricks && keys.front && (!this.heldFront || spin !== 0), back = this.tricks && keys.back && (!this.heldBack || spin !== 0);
-    const flip = (front ? 1 : 0) - (back ? 1 : 0);
+    // W gardé depuis le schuss : ignoré jusqu'à ce qu'il soit relâché, sauf s'il vient d'être pressé avant le lip. S gardé : seulement avec A ou D
+    const w = this.tricks && keys.front && (!this.heldFront || (this.freshFront && spin !== 0)), b = this.tricks && keys.back && (!this.heldBack || spin !== 0);
+    // les deux à la fois : la dernière pressée gagne
+    const flip = w && b ? keys.last || -1 : w ? 1 : b ? -1 : 0, front = flip > 0, back = flip < 0;
     this.want = spin;
 
     // --- 2. choix de l'axe
     if (side || flip) {
       const s = spin || (Math.abs(this.psiRate) > AIR.spinMemory ? Math.sign(this.psiRate) : 0);
       const axis: Axis = side ? (s ? 'flatspin' : 'sideflip') : flip < 0 ? (s ? 'cork' : 'backflip') : s ? 'bio' : 'frontflip';
+      // une bascule arrêtée presque droite est finie : la touche suivante en lance une autre
+      if (this.flipping && axis !== this.axis && Math.abs(this.miss) < AIR.settle && Math.abs(this.phiRate) < rad(60) && OPPOSITE[axis] !== this.axis) this.finish();
       if (!this.flipping) this.begin(axis, s, side);
+      else if (!spin && OPPOSITE[axis] === this.axis) {
+        // touche contraire : même axe, sens inverse. L'orientation et la vitesse sont exactement les mêmes, seul le signe change
+        this.dir.negate(); this.phi = -this.phi; this.phiRate = -this.phiRate; this.axis = axis;
+      }
       else if (axis !== this.axis && spin && this.tilt === Math.PI / 2) {
         // D ajouté à un flip à peine lancé : il devient cork, bio ou flatspin. Plus tard, D ajoute seulement de la vrille.
         const rest = Math.abs(this.phi - TURN * Math.round(this.phi / TURN)), kin = { cork: 'backflip', bio: 'frontflip', flatspin: 'sideflip' } as Partial<Record<Axis, Axis>>;
@@ -186,24 +206,25 @@ export class AirRotation {
 
     // --- 3. corps groupé
     const drives = this.axis === 'cork' || this.axis === 'backflip' ? back : this.axis === 'bio' || this.axis === 'frontflip' ? front : side !== 0;
-    const goal = TURN * Math.max(1, Math.ceil((this.phi - AIR.settle) / TURN)), left = goal - this.phi;
-    const tight = (spin || (this.flipping && (drives || left > rad(70)))) && ttl > AIR.open ? 1 : 0;
+    const left = this.left, twisted = this.tilt < Math.PI / 2;
+    // on reste groupé tant qu'une touche pousse ; tout relâché, le corps s'ouvre
+    const tight = (spin || (this.flipping && drives)) && ttl > AIR.open ? 1 : 0;
     this.group = damp(this.group, tight, tight ? 0.27 : 0.2, DT);
     const pace = (keys.slow ? 0.5 : 1) * this.boost;
 
-    // --- 4. bascule : tant que la touche est tenue, elle enchaîne ; relâchée, elle finit son tour et s'arrête droit
+    // --- 4. bascule : tenue, elle enchaîne. Relâchée, le corps s'ouvre et freine : au joueur de lâcher au bon moment.
+    //        En cork, bio ou flatspin, A ou D encore tenu garde l'élan jusqu'au bout du tour lancé.
     if (this.flipping) {
       const full = AIR.flip * lerp(0.8, 1, this.group) * pace;
-      const want = drives && this.tricks ? full : clamp(left * 6.5, -rad(60), full);
-      this.phiRate = damp(this.phiRate, want, AIR.ease, DT);
-      this.phi += this.phiRate * DT;
-      if (!drives && Math.abs(left) < rad(0.4) && Math.abs(this.phiRate) < rad(6)) {
-        this.phiDone += TURN * Math.round(this.phi / TURN);
-        const rest = this.phi - TURN * Math.round(this.phi / TURN);
-        this.w.addScaledVector(_v.copy(this.dir).applyQuaternion(_t.copy(this.base).invert()), rest);
-        this.phi = this.phiRate = 0;
-        this.flipping = false;
+      if (drives && this.tricks) this.phiRate = damp(this.phiRate, full, AIR.ease, DT);
+      else if (twisted && spin) this.phiRate = damp(this.phiRate, clamp(left * 6.5, -rad(60), full), AIR.ease, DT);
+      else {
+        // corps ouvert : il freine fort quand il est debout, face à la neige, et file encore quand il a la tête en bas
+        this.phiRate *= Math.exp(-AIR.openDrag * (1 + AIR.openSpot * Math.cos(this.phi)) * DT);
+        if (twisted) this.phiRate = Math.min(this.phiRate, Math.max(0, left * 6.5));
       }
+      this.phi += this.phiRate * DT;
+      if (!drives && Math.abs(this.miss) < rad(0.4) && Math.abs(this.phiRate) < rad(6)) this.finish();
     }
 
     // --- 5. vrille
@@ -225,17 +246,23 @@ export class AirRotation {
     // --- 6. rien n'est lancé : les skis se remettent dans l'axe de la trajectoire
     const err = this.off(this.yaw + this.psi), free = !spin && !side && !flip;
     if (this.axis === 'aucun') this.yaw -= err * (1 - Math.exp(-DT / 0.45));
-    // --- 7. aide à la réception : touches lâchées, 20° au plus, et jamais pour un saut déjà raté
-    else if (assist && free && ttl < AID.time && this.aid > 0 && (!this.flipping || Math.abs(left) < rad(50))) {
+    // --- 7. aide à la réception : touches lâchées, 20° au plus sur la vrille, 25° en tout, et jamais pour un saut déjà raté
+    else if (assist && free && ttl < AID.time && (!this.flipping || this.saved(ttl, vel, spot))) {
       const at = this.off(this.yaw + this.psi + this.psiRate * ttl);
       if (Math.abs(at) < AID.lost) {
         const d = clamp(-at, -Math.min(AID.rate * DT, this.aid), Math.min(AID.rate * DT, this.aid));
         this.psi += d; this.aid -= Math.abs(d); this.aided += d;
       }
+      if (this.flipping) {
+        // la bascule n'est corrigée que de moitié : une réception penchée reste penchée
+        const raw = this.landing(ttl) - this.aidFlip, room = Math.min(AID.flip - Math.abs(this.aided), Math.abs(raw) / 2);
+        const d = clamp(-Math.sign(raw) * Math.max(0, room) - this.aidFlip, -AID.rate * DT, AID.rate * DT);
+        this.phi += d; this.aidFlip += d;
+      }
     }
 
     // --- 8. base : elle suit la trajectoire, mais reste presque droite pendant une bascule pour garder l'axe fixe
-    const flying = this.flipping && (drives || Math.abs(left) > rad(70));
+    const flying = this.flipping && (drives || (twisted && spin ? Math.abs(left) > rad(70) : Math.abs(this.phiRate) > rad(90)));
     this.follow = damp(this.follow, flying ? AIR.followFlip : this.psiRate * this.want !== 0 && ttl > 1 ? AIR.followSpin : 1, flying ? 0.16 : 0.24, DT);
     this.head += wrapAngle(Math.atan2(vel.x, -vel.z) - this.head) * (1 - Math.exp(-DT / 0.2));
     this.pitch = Math.atan2(vel.y, Math.hypot(vel.x, vel.z));
@@ -264,6 +291,32 @@ export class AirRotation {
     const d = wrapAngle(yaw);
     return Math.abs(d) <= Math.PI / 2 ? d : wrapAngle(d + Math.PI);
   }
+  /** Bascule terminée : ce qui reste, moins d'un demi-degré en général, passe dans le ressort `w`. */
+  private finish() {
+    const rest = this.miss;
+    this.phiDone += Math.abs(this.phi - rest);
+    this.w.addScaledVector(_v.copy(this.dir).applyQuaternion(_t.copy(this.base).invert()), rest);
+    this.phi = this.phiRate = 0;
+    this.flipping = false;
+  }
+  /** Écart signé entre la bascule et le tour complet le plus proche. */
+  get miss() { return this.flipping ? this.phi - TURN * Math.round(this.phi / TURN) : 0; }
+  /** Le même écart, prévu à la réception, corps ouvert. */
+  private landing(ttl: number) {
+    const k = AIR.openDrag * (1 + AIR.openSpot * Math.cos(this.phi));
+    return this.miss + (this.phiRate / k) * (1 - Math.exp(-k * ttl));
+  }
+  /** Sans aide, retomberait-il debout ? */
+  private saved(ttl: number, vel: Vector3, spot?: Spot) {
+    const v = spot?.vel ?? vel;
+    // le corps n'a peut-être pas encore fini de se remettre dans l'axe de la trajectoire
+    const follow = lerp(1, this.follow, Math.exp(-ttl / (Math.abs(this.phiRate) > rad(90) ? 1e3 : 0.24)));
+    _b.setFromAxisAngle(Y, -Math.atan2(v.x, -v.z)).multiply(_t.setFromAxisAngle(X, Math.atan2(v.y, Math.hypot(v.x, v.z)) * follow));
+    _u.copy(Y).applyQuaternion(_b).applyAxisAngle(this.dir, this.landing(ttl) - this.aidFlip);
+    return spot ? _u.angleTo(spot.normal) < LAND.lean - rad(2) : Math.abs(this.landing(ttl)) < rad(40);
+  }
+  /** Tout ce que l'aide a corrigé, en radians. */
+  get helped() { return Math.abs(this.aided) + Math.abs(this.aidFlip); }
   /** Bascule encore à faire avant d'être droit. */
   get left() { return this.flipping ? TURN * Math.max(1, Math.ceil((this.phi - AIR.settle) / TURN)) - this.phi : 0; }
   /** 0 = ouvert, 1 = tour en cours : sert aux poses. */

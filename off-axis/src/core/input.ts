@@ -90,11 +90,13 @@ export class Input {
     while (this.queue.length && this.queue[0].at <= at) {
       const q = this.queue.shift()!;
       if (q.on) this.live.add(q.code); else this.live.delete(q.code);
+      if (q.on && q.code === 'KeyW') this.controls.air.last = 1;
+      if (q.on && q.code === 'KeyS') this.controls.air.last = -1;
     }
     const k = (c: string) => (this.live.has(c) ? 1 : 0), c = this.controls, a = c.air;
     // les touches montent vite mais pas d'un coup : le carving reste rond
     let steer = k('KeyD') - k('KeyA'), tuck = k('KeyW'), brake = k('KeyS'), tau = 0.07;
-    a.spin = steer; a.front = tuck > 0; a.back = brake > 0;
+    a.spin = steer; a.front = a.up = tuck > 0; a.back = brake > 0;
     a.side = k('ArrowRight') - k('ArrowLeft'); a.slow = k('ArrowDown') > 0;
     c.jump = k('Space') > 0;
     if (this.stick) {
@@ -106,7 +108,7 @@ export class Input {
       // en l'air, le joystick devient quatre touches ; l'hystérésis évite qu'une direction clignote
       const snap = (v: number, was: number) => (Math.abs(v) > (was && Math.sign(v) === was ? OFF : ON) ? Math.sign(v) : 0);
       s.h = snap(dx, s.h); s.v = snap(dy, s.v);
-      a.spin = s.h; a.front = s.v < 0; a.back = s.v > 0;
+      a.spin = s.h; a.front = s.v < 0; a.back = s.v > 0; a.last = -s.v; a.up = dy < -0.3;
     }
     c.steer = damp(c.steer, steer, tau, dt);
     c.tuck = tuck;
