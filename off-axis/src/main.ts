@@ -8,7 +8,7 @@ import { deg } from './course/maths.ts';
 import { DT } from './physics/constants.ts';
 import { noControls, SkierSim } from './physics/skier.ts';
 import { Snapshot } from './physics/view.ts';
-import { air, Atmosphere, DAWN } from './render/atmosphere.ts';
+import { air, Atmosphere, DAWN, DAY } from './render/atmosphere.ts';
 import { Cascades } from './render/cascades.ts';
 import { Flakes } from './render/flakes.ts';
 import { Mirror, reflects } from './render/mirror.ts';
@@ -35,11 +35,11 @@ renderer.info.autoReset = false;
 const scene = new Scene(), sky = new Atmosphere(scene), chase = new ChaseCamera();
 sky.set(DAWN);
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) chase.shake = 0;
-renderer.toneMappingExposure = DAWN.exposure;
 
 const sim = new SkierSim(), prev = new Snapshot().take(sim), curr = new Snapshot().take(sim), view = new Snapshot().take(sim);
 const input = new Input($('vue'), $('stick'), $('pop')), idle = noControls();
-const skier = new SkierModel(OUTFITS[0]), tracks = new Tracks(), spray = new Spray(Q.spray), flakes = new Flakes(touch ? 380 : 700);
+let skier = new SkierModel(OUTFITS[0]), dressed = OUTFITS[0];
+const tracks = new Tracks(), spray = new Spray(Q.spray), flakes = new Flakes(touch ? 380 : 700);
 let world: World | null = null;
 const pipeline = new Pipeline(renderer, Q.samples), cascades = new Cascades(), mirror = new Mirror(renderer, Q.mirror);
 for (const o of [sky.sky, sky.sun, sky.hemi]) reflects(o);
@@ -94,7 +94,7 @@ function show(m: Mode) {
   $('pause').hidden = $('pop').hidden = m !== 'run' || !touch;
   $('re').hidden = m !== 'pause';
   $('go').textContent = m === 'pause' ? 'Reprendre' : 'Descendre';
-  $('sous').textContent = m === 'pause' ? 'Pause' : 'Phase 2 : sauts et rotations';
+  $('sous').textContent = m === 'pause' ? 'Pause' : 'Deux pistes : Big Air et Snowpark';
 }
 
 function tick(at: number) {
@@ -129,6 +129,7 @@ function draw(dt: number, alpha: number) {
   sky.follow(view.pos);
   world?.forest.update(chase.cam.position.z);
   air.uTime.value += live;
+  world?.park?.update(air.uTime.value);
   pipeline.track(chase.cam, live);
   renderer.info.reset();
   world?.pond?.update(renderer, view.pos, view.vel.length(), live);
@@ -186,6 +187,15 @@ const loop = new Loop(tick, draw);
 
 const COURSES: readonly Course[] = [BIG_AIR, SNOWPARK];
 
+/** Change de tenue. */
+function dress(o: (typeof OUTFITS)[number]) {
+  if (o === dressed) return;
+  skier.dispose();
+  skier = new SkierModel(o); dressed = o;
+  scene.add(skier.root);
+  pipeline.follow(skier.root);
+}
+
 /** Charge une piste. La précédente est libérée d'abord. */
 async function load(course: Course) {
   const go = $<HTMLButtonElement>('go'), picks = COURSES.map((c) => $<HTMLButtonElement>(`piste-${c.id}`));
@@ -197,13 +207,19 @@ async function load(course: Course) {
   world?.dispose();
   world = null;
   sim.use(course); chase.course = course;
+  dress(course === SNOWPARK ? OUTFITS[1] : OUTFITS[0]);
+  skier.flex = course === SNOWPARK ? 1 : 0;
+  sky.set(course === SNOWPARK ? DAY : DAWN);
+  renderer.toneMappingExposure = sky.mood.exposure;
   const aniso = Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy()), shade = Math.min(Number(params.get('ombres')) || Q.shade, renderer.capabilities.maxTextureSize);
   world = await World.build(renderer, scene, sky, course, { trees: Q.trees, near: Q.near, shade, aniso }, breath);
   spray.uniforms.uLit.value.copy(sky.mood.lightColor).multiplyScalar(1.25).lerp(sky.mood.fogWarm, 0.4);
+  if (course === SNOWPARK) spray.uniforms.uLit.value.setRGB(0.86, 0.885, 0.98);
   spray.uniforms.uDark.value.copy(sky.mood.skyLight).multiplyScalar(0.62);
   restart(false);
   show('menu');
   for (const b of [go, ...picks]) b.disabled = false;
+  help(course);
   store.set(course.id, 'piste');
 }
 scene.add(skier.root, tracks.mesh, spray.points, flakes.mesh);
@@ -241,6 +257,9 @@ addEventListener('keydown', (e) => { if (e.target instanceof HTMLButtonElement &
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'run' && !manual) show('pause'); });
 addEventListener('resize', resize);
 
+const RAIL: [string, Array<[string, string]>] = ['Rails', touch
+  ? [['Côté, avant le rail', 'arriver en travers'], ['Côté, un coup bref', 'garder l’équilibre'], ['Côté, tenu', 'tourner les skis'], ['POP', 'sortir en sautant']]
+  : [['A D avant le rail', 'arriver en travers'], ['A D, un coup bref', 'garder l’équilibre'], ['A D tenu', 'tourner les skis'], ['Espace', 'sortir en sautant']]];
 const LINES: Array<[string, Array<[string, string]>]> = touch
   ? [
     ['Au sol', [['Pouce gauche', 'tourner'], ['Haut', 'schuss'], ['Bas', 'freiner'], ['POP', 'maintenir, puis relâcher au lip']]],
@@ -251,7 +270,7 @@ const LINES: Array<[string, Array<[string, string]>]> = touch
     ['En l’air', [['A D', 'spin'], ['W', 'frontflip'], ['S', 'backflip'], ['A D + S', 'cork'], ['A D + W', 'bio'], ['A D + ← →', 'flatspin'], ['← →', 'sideflip'], ['↓', 'demi-vitesse']]],
     ['Partie', [['R', 'recommencer'], ['Échap', 'pause']]],
   ];
-$('aide').innerHTML = LINES.map(([title, keys]) => `<div><dt>${title}</dt><dd>${keys.map(([k, x]) => `<span><kbd>${k}</kbd>${x}</span>`).join('')}</dd></div>`).join('');
+const help = (c: Course) => { $('aide').innerHTML = (c.rails.length ? [...LINES.slice(0, 2), RAIL, ...LINES.slice(2)] : LINES).map(([title, keys]) => `<div><dt>${title}</dt><dd>${keys.map(([k, x]) => `<span><kbd>${k}</kbd>${x}</span>`).join('')}</dd></div>`).join(''); };
 setAssist(params.get('aide') !== '0' && store.get() !== '0');
 $('debug').hidden = !debug;
 {
@@ -271,7 +290,7 @@ else loop.run();
 /** Crochets de vérification : utilisés par tools/capture.mjs, sans effet sur le jeu. */
 declare global { interface Window { offaxis: unknown } }
 window.offaxis = {
-  sim, chase, input, renderer, scene, skier, view, air,
+  sim, chase, input, renderer, scene, get skier() { return skier; }, view, air,
   /** change de piste */
   load: (id: string) => load(COURSES.find((c) => c.id === id) ?? BIG_AIR),
   /** photo depuis un point de vue libre, relatif au skieur */

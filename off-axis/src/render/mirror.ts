@@ -1,9 +1,9 @@
 import { CubeCamera, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, WebGLCubeRenderTarget, type Object3D, type PerspectiveCamera, type Scene, type Vector3, type WebGLRenderer } from 'three';
 import { air } from './atmosphere.ts';
 
-const LAYER = 4;
+export const MIRROR_LAYER = 4;
 /** Marque un objet comme visible dans les reflets : ciel, neige, montagnes, arbres simplifiés, lumières. */
-export const reflects = <T extends Object3D>(o: T) => { o.traverse((k) => k.layers.enable(LAYER)); return o; };
+export const reflects = <T extends Object3D>(o: T) => { o.traverse((k) => k.layers.enable(MIRROR_LAYER)); return o; };
 
 /**
  * Reflets dynamiques : le décor vu depuis le skieur, dans un cube redessiné face après face pendant la descente.
@@ -20,7 +20,7 @@ export class Mirror {
     this.cube = new CubeCamera(0.4, 9000, this.rt);
     this.cube.coordinateSystem = renderer.coordinateSystem;
     this.cube.updateCoordinateSystem();
-    for (const c of this.cube.children) c.layers.set(LAYER);
+    for (const c of this.cube.children) c.layers.set(MIRROR_LAYER);
     air.uMirrorTop.value = Math.log2(size);
   }
 

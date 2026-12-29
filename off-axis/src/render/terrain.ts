@@ -3,7 +3,8 @@ import type { Course } from '../course/course.ts';
 import { GROUND_UV, weathered } from './atmosphere.ts';
 import { reflects } from './mirror.ts';
 import { castsShade, RELIEF_LAYER } from './shade.ts';
-import { CORDUROY, corduroy, powder } from './textures.ts';
+import { CORDUROY, corduroy, oldTracks, powder } from './textures.ts';
+import { smooth } from '../course/maths.ts';
 
 /** Colonnes du maillage, en décalage latéral par rapport à l'axe de la piste. Serrées là où l'on skie. */
 export function columns(course: Course): number[] {
@@ -31,18 +32,66 @@ export function rows({ id, kickers, sMin, sMax }: Course): number[] {
   return [...near, ...fixed].sort((a, b) => a - b);
 }
 
+/** Neige tassée par les passages : rampes, lips, réceptions, bords de rails. 0 = damage intact, 1 = granuleux. */
+function wornAt(c: Course, u: number, s: number) {
+  if (c.id !== 'snowpark') return 0;
+  let w = 0;
+  const spot = (du: number, ds: number, ru: number, before: number, after: number) => { const a = du / ru, b = ds < 0 ? ds / before : ds / after; w = Math.max(w, 1 - smooth(0.45, 1, Math.hypot(a, b))); };
+  for (const k of c.kickers) {
+    spot(u - k.u, s - k.lip, k.half + 1.6, k.run + 5, 3.5);
+    spot(u - k.u, s - (k.lip + k.knuckle + 7), k.half + 2.2, 8, 15);
+  }
+  for (const r of c.rails) spot(c.centerX(s) + u - r.over(Math.min(Math.max(s, r.s0), r.s1)).x, s < r.s0 ? s - r.s0 : Math.max(0, s - r.s1), 2.6, 5, 9);
+  return w;
+}
+
 /** Profondeur des stries, en mètres. */
 const GROOVE = 0.03;
+
+/** Neige de fin de journée : dizaines d'anciennes traces croisées, neige tassée et granuleuse autour des modules. */
+const WORN = /* glsl */ `
+  groomed = packed0;
+  float nearby = 1. - smoothstep(26., 95., farness);
+  // traces : une carte de hauteur qui se répète tous les 128 m, dont la pente éclaire les bords
+  vec3 old = (texture2D(uOld, vec2(u / 32. + .5, s / 128.)).rgb - .502) * step(abs(u), 15.9);
+  float t0 = old.b * 2.;
+  vec2 tilt = old.rg * 2.;
+  // près des modules, elles se superposent jusqu'à tout tasser
+  float crowd = .62 + .38 * vWorn;
+  carveN = vec2(-tilt.x, -tilt.y) * 1.55 * crowd * mix(.45, 1., nearby);
+  snow *= 1. + clamp(t0, -1., 1.) * mix(.05, .1, nearby) * crowd;
+  // grains : boulettes et sucre, éclairés un par un
+  vec2 gx = dFdx(vec2(u, s)), gy = dFdy(vec2(u, s));
+  vec4 g0 = vec4(.5), g1 = fine;
+  if (farness < 42.) g0 = textureGrad(uPowder, vec2(u, s) / .62 + wide.xy * .3, gx / .62, gy / .62);
+  float crumbs = smoothstep(.5, .78, g0.b * .6 + g1.b * .4) * (vWorn * .9 + .4 * beaten) * (1. - smoothstep(10., 42., farness));
+  carveN += (g0.xy * 2. - 1.) * (vWorn * 1.15 + .62 * beaten) * (1. - smoothstep(9., 38., farness)) + (g1.xy * 2. - 1.) * (.2 + .35 * vWorn) * nearby;
+  snow *= 1. + crumbs * .07 - vWorn * .035;
+  // blanc cassé tirant sur le mauve
+  snow *= vec3(.955, .915, .95);
+`;
 
 const COLOR = /* glsl */ `
   float u = vSnow.x, hw = vSnow.y, s = -vWPos.z, au = abs(u);
   float farness = length(vWPos - cameraPosition);
+  #ifdef PARK
+  const vec2 TILE = vec2(1., 2.4); // stries plus fines, vues de plus près
+  #else
   const vec2 TILE = vec2(${CORDUROY.width.toFixed(1)}, ${CORDUROY.length.toFixed(1)});
+  #endif
   vec2 cuv = vec2(u, s) / TILE;
   vec4 wide = texture2D(uPowder, vec2(u, s) / 9.);
   vec4 fine = texture2D(uPowder, vec2(u, s) / 2.3 + wide.xy * .2);
   // bord de piste irrégulier
   groomed = 1. - smoothstep(-.35, .7, au - hw + (wide.b - .5) * 2.4);
+  #ifdef PARK
+  // stries interrompues : le damage du matin ne survit que par endroits, et jamais sur les flancs taillés
+  vec4 patch0 = texture2D(uPowder, vec2(u / 13. + .37, s / 31.)), patch1 = fine;
+  float beaten = clamp(vWorn * 1.25 + smoothstep(.3, .6, patch0.b * .62 + patch1.b * .38), 0., 1.);
+  float lines = groomed * .8 * (1. - beaten * .95) * smoothstep(.78, .93, normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz).y);
+  float packed0 = groomed;
+  groomed = lines;
+  #endif
   snowN = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz);
   float carved = groomed * (1. - smoothstep(9., 17., farness));
   vec4 cord;
@@ -50,6 +99,9 @@ const COLOR = /* glsl */ `
     // relief en parallaxe : le regard descend dans les sillons au lieu de glisser sur une image plate
     vec3 tx = normalize(vec3(1., 0., 0.) - snowN * snowN.x), ts = cross(snowN, tx), v = normalize(cameraPosition - vWPos);
     vec2 dx = dFdx(cuv), dy = dFdy(cuv);
+    #ifdef PARK
+    carved *= .5;
+    #endif
     float deep = ${GROOVE.toFixed(3)} * carved, up = max(dot(v, snowN), .1);
     vec2 slide = -vec2(dot(v, tx), dot(v, ts)) / up * deep / TILE;
     float dt = 1. / uPom, d = 0., was = 0., h = 0.;
@@ -86,6 +138,9 @@ const COLOR = /* glsl */ `
   // marques de la fraise en travers de la piste : ce sont elles qui défilent sous les skis et donnent la vitesse
   float chatter = texture2D(uPowder, vec2(u / 21. + li * .37, s / 4.3)).b - .5, fleck = texture2D(uPowder, vec2(u / 3.1, s / 1.15)).b - .5;
   snow *= 1. + (chatter * .3 + fleck * .16) * groomed * (1. - smoothstep(18., 85., farness));
+  #ifdef PARK
+  ${WORN}
+  #else
   // lignes bleues, comme la teinture des pistes de slopestyle
   float dye = 0.;
   float broken = .72 + .5 * fine.b;
@@ -110,6 +165,7 @@ const COLOR = /* glsl */ `
   }
   dye = max(dye, stripe(s - uFinish, .5) * (1. - step(hw - 1., au)));
   snow = mix(snow, vec3(.045, .16, .66), clamp(dye * broken, 0., .86));
+  #endif
   diffuseColor.rgb = snow;
 `;
 
@@ -122,6 +178,9 @@ const NORMAL = /* glsl */ `
     p *= mix(1., .3, smoothstep(50., 240., farness)); // de loin, le motif se répéterait
     c.y -= seam * .25;
     c.y += chatter * .5 * groomed;
+    #ifdef PARK
+    p += carveN;
+    #endif
     wn = normalize(wn + tx * (c.x + p.x) + ts * (c.y + p.y));
     normal = normalize((viewMatrix * vec4(wn, 0.)).xyz);
   }
@@ -131,16 +190,21 @@ const CORD = { value: null as Texture | null };
 /** Partagée avec l'eau de la mare. */
 export const POWDER = { value: null as Texture | null };
 
+export const OLD = { value: null as Texture | null };
+
 export function snowMaterial(course: Course, aniso: number) {
+  const park = course.id === 'snowpark';
+  if (park) OLD.value ??= oldTracks(aniso);
   POWDER.value ??= powder(aniso);
   CORD.value ??= corduroy(aniso);
   const m = new MeshStandardMaterial({ color: new Color(1, 1, 1), roughness: 0.78, metalness: 0 });
   return weathered(m, {
-    vertPars: 'attribute vec2 aSnow; varying vec2 vSnow;',
-    vertMain: 'vSnow = aSnow;',
+    vertPars: 'attribute vec3 aSnow; varying vec2 vSnow; varying float vWorn;',
+    vertMain: 'vSnow = aSnow.xy; vWorn = aSnow.z;',
     fragPars: /* glsl */ `
       #define KICKS ${course.kickers.length}
-      varying vec2 vSnow;
+      ${park ? '#define PARK\nuniform sampler2D uOld; vec2 carveN = vec2(0.);' : ''}
+      varying vec2 vSnow; varying float vWorn;
       uniform sampler2D uCord, uPowder, uGround;
       uniform vec3 uLight;
       uniform float uPom;
@@ -166,6 +230,7 @@ export function snowMaterial(course: Course, aniso: number) {
       uPowder: POWDER,
       uKick: { value: course.kickers.map((k) => new Vector4(k.lip, k.run, k.half, k.knuckle)) },
       uFinish: { value: course.finish },
+      ...(park ? { uOld: OLD } : {}),
     },
     lit: 'groundLight(vSnow, vWPos)',
   });
@@ -179,7 +244,7 @@ export function buildTerrain(course: Course, aniso: number) {
   const lips = course.kickers.map((k) => k.lip);
   for (let a = 0; a < all.length - 1; a += CHUNK) {
     const rs = all.slice(a, a + CHUNK + 1);
-    const pos = new Float32Array(rs.length * nc * 3), nor = new Float32Array(rs.length * nc * 3), snow = new Float32Array(rs.length * nc * 2);
+    const pos = new Float32Array(rs.length * nc * 3), nor = new Float32Array(rs.length * nc * 3), snow = new Float32Array(rs.length * nc * 3);
     let p = 0, q = 0;
     for (const s of rs) {
       const c = centerX(s), hw = halfWidth(s);
@@ -189,8 +254,8 @@ export function buildTerrain(course: Course, aniso: number) {
         normalAt(x, lip ? -(s - 0.01) : -s, n);
         pos[p] = x; pos[p + 1] = y; pos[p + 2] = -s;
         nor[p] = n.x; nor[p + 1] = n.y; nor[p + 2] = n.z;
-        snow[q] = u; snow[q + 1] = hw;
-        p += 3; q += 2;
+        snow[q] = u; snow[q + 1] = hw; snow[q + 2] = wornAt(course, u, s);
+        p += 3; q += 3;
       }
     }
     const idx = new Uint16Array((rs.length - 1) * (nc - 1) * 6);
@@ -204,7 +269,7 @@ export function buildTerrain(course: Course, aniso: number) {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(pos, 3));
     g.setAttribute('normal', new BufferAttribute(nor, 3));
-    g.setAttribute('aSnow', new BufferAttribute(snow, 2));
+    g.setAttribute('aSnow', new BufferAttribute(snow, 3));
     g.setIndex(new BufferAttribute(idx, 1));
     g.computeBoundingSphere();
     g.boundingSphere ??= new Sphere();

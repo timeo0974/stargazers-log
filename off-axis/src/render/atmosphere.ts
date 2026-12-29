@@ -21,6 +21,8 @@ export interface Mood {
   /** densité uniforme, densité de fond de vallée, altitude de la mer de brume, épaisseur */
   fog: Vector4;
   exposure: number;
+  /** voile de nuages, 0 … 1 */
+  cloud?: number;
 }
 
 export const DAWN: Mood = {
@@ -36,11 +38,27 @@ export const DAWN: Mood = {
   exposure: 0.86,
 };
 
+/** Grand jour : ciel franc, soleil bas de côté, ombres longues bleu-gris, neige blanche à peine mauve. */
+export const DAY: Mood = {
+  name: 'Grand jour',
+  sun: skyDir(74, 27),
+  light: skyDir(74, 25),
+  lightColor: new Color(1.0, 0.915, 0.86), lightPower: 4.1,
+  skyLight: new Color(0.55, 0.6, 0.95), groundLight: new Color(0.66, 0.6, 0.76), skyPower: 1.6,
+  zenith: new Color(0.02, 0.12, 0.5), mid: new Color(0.06, 0.25, 0.74), horizon: new Color(0.42, 0.65, 0.96),
+  glow: new Color(1.0, 0.95, 0.86), disc: 14,
+  fogCool: new Color(0.62, 0.74, 0.95), fogWarm: new Color(0.86, 0.9, 1.0),
+  fog: new Vector4(0.000045, 0.0013, -228, 48),
+  exposure: 0.8, cloud: 0.25,
+};
+
 export const air = {
   uSun: { value: new Vector3() }, uFogCool: { value: new Color() }, uFogWarm: { value: new Color() }, uFog: { value: new Vector4() },
   uZenith: { value: new Color() }, uMid: { value: new Color() }, uHorizon: { value: new Color() }, uGlow: { value: new Color() }, uDisc: { value: 1 },
   uShadeMap: { value: null as Texture | null }, uShadeMat: { value: new Matrix4() }, uShadeSpan: { value: new Vector2(1, 1) }, uShadeDepth: { value: 1 },
   uGround: { value: null as Texture | null },
+  // nuages : 1 au lever du soleil, presque rien en plein jour
+  uCloud: { value: 1 },
   // étendue de la piste chargée : premier mètre, longueur
   uSpan: { value: new Vector2(0, 1) },
   // relief seul, sans arbres ni objets : complète les cascades, qui ne contiennent pas la neige
@@ -186,7 +204,7 @@ export function weathered<T extends Material>(m: T, o: PatchOptions = {}): T {
 const SKY_FRAG = /* glsl */ `
 varying vec3 vDir;
 uniform vec3 uSun, uZenith, uMid, uHorizon, uGlow, uFogCool, uFogWarm;
-uniform float uDisc;
+uniform float uDisc, uCloud;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a * n(p); p = p * 2.03 + 11.7; a *= .5; } return v; }
@@ -202,10 +220,10 @@ void main() {
   vec2 p = d.xz / (d.y + .16);
   float c = smoothstep(.42, .86, fbm(p * vec2(.55, 1.5) + 3.1));
   float band = smoothstep(.0, .12, d.y) * (1. - smoothstep(.35, .8, d.y));
-  col = mix(col, mix(uMid * 1.25, uGlow * 1.05, pow(toSun, 5.)), c * band * .6);
+  col = mix(col, mix(uMid * 1.25, uGlow * 1.05, pow(toSun, 5.)), c * band * .6 * uCloud);
   // soleil voilé : disque adouci et large halo
   float a = acos(clamp(dot(d, uSun), -1., 1.));
-  float veil = 1. - .55 * c;
+  float veil = 1. - .55 * c * uCloud;
   col += uGlow * (exp(-a * a * 900.) * uDisc * veil + exp(-a * 9.) * .85 + exp(-a * 2.6) * .22);
   gl_FragColor = vec4(col, 1.);
   #include <tonemapping_fragment>
@@ -231,7 +249,7 @@ export class Atmosphere {
 
   set(m: Mood) {
     this.mood = m;
-    air.uSun.value.copy(m.sun); air.uFog.value.copy(m.fog); air.uDisc.value = m.disc;
+    air.uSun.value.copy(m.sun); air.uFog.value.copy(m.fog); air.uDisc.value = m.disc; air.uCloud.value = m.cloud ?? 1;
     for (const [u, c] of [['uFogCool', m.fogCool], ['uFogWarm', m.fogWarm], ['uZenith', m.zenith], ['uMid', m.mid], ['uHorizon', m.horizon], ['uGlow', m.glow]] as const)
       air[u].value.copy(c);
     this.sun.color.copy(m.lightColor); this.sun.intensity = m.lightPower;

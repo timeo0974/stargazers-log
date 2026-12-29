@@ -1,10 +1,12 @@
-import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, type Mesh, MeshStandardMaterial, Quaternion, type Texture, Vector3 } from 'three';
 import type { Course } from '../course/course.ts';
 import { noise2, rng } from '../course/maths.ts';
 import { weathered } from './atmosphere.ts';
 import { CAST_LAYER, castsNear } from './cascades.ts';
-import { reflects } from './mirror.ts';
-import { castsShade } from './shade.ts';
+import { MIRROR_LAYER, reflects } from './mirror.ts';
+import { frostedKinds } from './frost.ts';
+import { LIFT } from './park.ts';
+import { castsShade, SHADE_LAYER } from './shade.ts';
 
 const NEEDLE = new Color(0.035, 0.075, 0.095), NEEDLE_TIP = new Color(0.08, 0.14, 0.16), SNOW = new Color(0.84, 0.88, 0.96), BARK = new Color(0.1, 0.065, 0.055);
 
@@ -64,52 +66,50 @@ export interface TreeSpot { x: number; y: number; z: number; h: number; w: numbe
 
 /** Forêt déterministe : dense en haut, plus ouverte autour des kickers, jamais dans les filets. */
 export function plantForest(course: Course, count: number): TreeSpot[] {
-  const { centerX, height, netOffset } = course;
+  const { centerX, height, netOffset } = course, park = course.id === 'snowpark';
   const r = rng(2920), spots: TreeSpot[] = [], cell = 3.4, taken = new Set<string>();
   for (let tries = 0; spots.length < count && tries < count * 14; tries++) {
-    const s = -64 + r() * (course.sMax + 50), left = r() < 0.56;
-    const gap = 3.2 + 3 * r();
-    const o = gap + Math.pow(r(), 1.75) * (left ? 175 : 130);
+    const s = -64 + r() * (course.sMax + 50), left = r() < (park ? 0.4 : 0.56);
+    const gap = park ? 3.4 + 2 * r() : 3.2 + 3 * r();
+    const o = gap + Math.pow(r(), park ? 2.1 : 1.75) * (left ? 175 : 130);
     const u = (left ? -1 : 1) * (netOffset(s) + o);
     // clairières
-    const density = 0.62 + 0.75 * noise2(u * 0.021 + 40, s * 0.02) + (s < 300 ? 0.32 : -0.05) + (o > 45 ? 0.12 : 0);
+    const density = park
+      ? 0.36 + 1.15 * noise2(u * 0.03 + 40, s * 0.026) + (o > 45 ? 0.2 : 0)
+      : 0.62 + 0.75 * noise2(u * 0.021 + 40, s * 0.02) + (s < 300 ? 0.32 : -0.05) + (o > 45 ? 0.12 : 0);
     if (r() > density) continue;
     if (s < 16 && o < 9) continue;
     const x = centerX(s) + u, key = `${Math.round(x / cell)},${Math.round(s / cell)}`;
+    // tranchée du télésiège
+    if (park && Math.abs(x - LIFT.x) < 6.5) continue;
     if (taken.has(key)) continue;
     taken.add(key);
     const h = (7.5 + 10.5 * Math.pow(r(), 1.2)) * (o < 9 ? 0.82 : 1);
-    spots.push({ x, y: height(x, -s) - 0.25, z: -s, h, w: h * (0.88 + 0.36 * r()), a: r() * 6.28, kind: Math.floor(r() * 2.999) });
+    const kind = Math.floor(r() * 2.999), w = h * (0.88 + 0.36 * r()), a = r() * 6.28;
+    // un arbre nu sur neuf, plus petit
+    const bare = park && r() < 0.11;
+    spots.push({ x, y: height(x, -s) - 0.25, z: -s, h: bare ? h * 0.72 : h, w: bare ? h * 0.8 : park ? w * 1.12 : w, a, kind: bare ? 3 : kind });
   }
   return spots;
 }
 
-interface Lot { z: number; near: InstancedMesh[]; far: InstancedMesh }
+interface Lot { z: number; near: Mesh[]; far: Mesh[]; cast: Mesh[] }
 const LOT = 64;
 
 export class Forest {
   readonly group = new Group();
   private readonly lots: Lot[] = [];
   private readonly nearRange: number;
+  private readonly map: Texture | null = null;
 
-  constructor(course: Course, count: number, nearRange: number) {
-    this.nearRange = nearRange;
-    const spots = plantForest(course, count);
-    const mat = weathered(new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), {
-      shade: 0.3, taps: 2,
-      // translucidité : à contre-jour, le soleil traverse les aiguilles (vert doré) et un peu la neige des branches (rose)
-      fragPars: 'uniform vec3 uLight, uLightCol;',
-      after: /* glsl */ `
-        {
-          vec3 l = normalize((viewMatrix * vec4(uLight, 0.)).xyz);
-          float through = pow(clamp(dot(geometryViewDir, -normalize(l + normal * .45)), 0., 1.), 3.);
-          float snowy = smoothstep(.16, .6, vColor.g), wood = step(vColor.b, vColor.r);
-          // l'autre face de la branche est éclairée même quand celle-ci est à l'ombre de sa propre épaisseur
-          float reach = mix(.35, 1., sunLit) * (1. - wood);
-          outgoingLight += uLightCol * through * reach * mix(vec3(.026, .052, .014), vec3(.034, .018, .015), snowy);
-        }`,
-    });
-    const near = [fir(9, 12, 11), fir(8, 12, 23), fir(10, 10, 37)], far = fir(4, 6, 5);
+  constructor(course: Course, count: number, nearRange: number, aniso: number) {
+    // un arbre givré de près coûte deux fois un sapin de Big Air : moins d'arbres, et le détail s'arrête plus tôt
+    const park = course.id === 'snowpark', spots = plantForest(course, park ? Math.round(count * 0.47) : count);
+    this.nearRange = park ? nearRange * 0.5 : nearRange;
+    const frost = park ? frostedKinds(aniso) : null;
+    if (frost) this.map = frost.map;
+    const mat = frost?.mat ?? firMaterial();
+    const near = frost?.near ?? [fir(9, 12, 11), fir(8, 12, 23), fir(10, 10, 37)], far = frost?.far ?? [fir(4, 6, 5)];
     const byLot = new Map<number, TreeSpot[]>();
     for (const t of spots) {
       const k = Math.floor(-t.z / LOT);
@@ -126,28 +126,71 @@ export class Forest {
       this.group.add(mesh);
       return mesh;
     };
+    /** la même forme, vue seulement par le soleil : son ombre suit la découpe des rameaux */
+    const cutout = (of: InstancedMesh) => {
+      const o = new InstancedMesh(of.geometry, frost!.shade, of.count);
+      o.instanceMatrix = of.instanceMatrix; o.boundingSphere = of.boundingSphere; o.matrixAutoUpdate = false;
+      o.layers.set(CAST_LAYER); o.layers.enable(SHADE_LAYER);
+      this.group.add(o);
+      return o;
+    };
     for (const [k, list] of byLot) {
-      const farMesh = reflects(castsNear(castsShade(fill(new InstancedMesh(far, mat, list.length), list))));
-      const nears = near.map((g, kind) => {
+      const lot: Lot = { z: -(k + 0.5) * LOT, near: [], far: [], cast: [] };
+      near.forEach((g, kind) => {
         const l = list.filter((t) => t.kind === kind);
-        return castsNear(fill(new InstancedMesh(g, mat, l.length), l));
+        if (!l.length) return;
+        const o = fill(new InstancedMesh(g, mat, l.length), l);
+        lot.near.push(frost ? o : castsNear(o));
       });
-      this.lots.push({ z: -(k + 0.5) * LOT, near: nears, far: farMesh });
+      far.forEach((g, kind) => {
+        const l = far.length > 1 ? list.filter((t) => t.kind === kind) : list;
+        if (!l.length) return;
+        const o = reflects(fill(new InstancedMesh(g, mat, l.length), l));
+        lot.far.push(frost ? o : castsNear(castsShade(o)));
+        // l'ombre d'un arbre givré vient toujours de sa forme simple : à cette finesse, la différence ne se voit pas
+        if (frost) lot.cast.push(cutout(o));
+      });
+      this.lots.push(lot);
     }
   }
 
+  dispose() { this.map?.dispose(); }
+
   /** Pendant le calcul des ombres fixes, tous les arbres simplifiés doivent être là. */
   showAllFar() {
-    for (const l of this.lots) { l.far.visible = true; for (const n of l.near) n.visible = false; }
+    for (const l of this.lots) { for (const f of [...l.far, ...l.cast]) f.visible = true; for (const n of l.near) n.visible = false; }
   }
 
   update(camZ: number) {
     for (const l of this.lots) {
       const d = Math.abs(l.z - camZ) - LOT / 2, close = d < this.nearRange, behind = l.z - camZ > LOT;
-      l.far.visible = !behind;
-      // de près, l'arbre simplifié ne sert plus que dans les reflets
-      for (const k of [0, CAST_LAYER]) if (close) l.far.layers.disable(k); else l.far.layers.enable(k);
+      for (const f of l.far) {
+        f.visible = !behind;
+        // de près, l'arbre simplifié ne sert plus que dans les reflets
+        for (const k of l.cast.length ? [0] : [0, CAST_LAYER]) if (close) f.layers.disable(k); else f.layers.enable(k);
+      }
       for (const n of l.near) n.visible = close && !behind;
+      for (const c of l.cast) c.visible = !behind;
+      // dans un reflet grand comme une main, la forêt lointaine ne se voit pas
+      if (l.cast.length) for (const f of l.far) if (d < 80) reflects(f); else f.layers.disable(MIRROR_LAYER);
     }
   }
+}
+
+/** Sapins de Big Air : neige lourde sur aiguilles sombres. */
+function firMaterial() {
+  return weathered(new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), {
+    shade: 0.3, taps: 2,
+    // translucidité : à contre-jour, le soleil traverse les aiguilles (vert doré) et un peu la neige des branches (rose)
+    fragPars: 'uniform vec3 uLight, uLightCol;',
+    after: /* glsl */ `
+      {
+        vec3 l = normalize((viewMatrix * vec4(uLight, 0.)).xyz);
+        float through = pow(clamp(dot(geometryViewDir, -normalize(l + normal * .45)), 0., 1.), 3.);
+        float snowy = smoothstep(.16, .6, vColor.g), wood = step(vColor.b, vColor.r);
+        // l'autre face de la branche est éclairée même quand celle-ci est à l'ombre de sa propre épaisseur
+        float reach = mix(.35, 1., sunLit) * (1. - wood);
+        outgoingLight += uLightCol * through * reach * mix(vec3(.026, .052, .014), vec3(.034, .018, .015), snowy);
+      }`,
+  });
 }

@@ -177,7 +177,7 @@ export const BIG_AIR: Course = {
   snow: { mu: 0.015, dragUp: 0.0013, dragTuck: 0.0008, dragAir: 0.0023 },
   view: { size: [0.25, 0.215], low: [1.32, 2.3], drop: [0.4, 0.2] },
   kickers: KICKERS, rails: [],
-  spin: 1,
+  powder: 1, spin: 1,
   // le creux juste après l'arrivée : quelques centimètres d'eau, posés sur la même hauteur que la neige
   pond: { s: 1160, halfU: 13.5, halfS: 10, level: height(centerX(1160), -1160) + 0.1 },
   height, normalAt, baseHeight, centerX, halfWidth, netOffset, kickerHalf,

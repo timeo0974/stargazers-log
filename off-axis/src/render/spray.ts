@@ -16,6 +16,7 @@ export class Spray {
   private owed = 0;
   private readonly r = rng(99);
   private seen = 0;
+  private rail = false;
   readonly uniforms = { ...air, uPix: { value: 1 }, uLit: { value: new Color() }, uDark: { value: new Color() } };
 
   constructor(max: number) {
@@ -61,7 +62,7 @@ export class Spray {
     this.points.renderOrder = 5;
   }
 
-  reset() { this.life.fill(0); this.info.fill(0); this.seen = 0; }
+  reset() { this.life.fill(0); this.info.fill(0); this.seen = 0; this.rail = false; }
 
   private emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, span: number, size: number, grow = 0.55) {
     const i = this.next; this.next = (i + 1) % this.max;
@@ -73,13 +74,13 @@ export class Spray {
 
   /** Émission et chute, calculées au pas physique : le résultat ne dépend pas du nombre d'images par seconde. */
   step(k: SkierSim, dt: number) {
-    const r = this.r, speed = k.speed, { height } = k.course;
+    const r = this.r, speed = k.speed, { height, powder } = k.course, soft = powder > 1;
     if (k.grounded && speed > 2) {
       const down = k.fall >= 0 && k.fall < FALL.slide, slide = down ? 0.55 : Math.abs(Math.sin(k.slip)), edge = smooth(0.2, 0.95, Math.abs(k.lean));
       const force = sat((edge * 0.75 + slide * 1.5) * smooth(4, 26, speed)) * clamp(k.load, 0.3, 2.2);
       // dans la mare de l'arrivée, l'eau gicle en deux ailes
       const wet = inPond(k.course, k.pos) ? smooth(3, 16, speed) : 0;
-      this.owed += (force * 420 + smooth(12, 40, speed) * 26 + wet * 900) * dt;
+      this.owed += (force * 420 * (soft ? 1.5 : 1) + smooth(12, 40, speed) * 26 + wet * 900) * dt;
       const course = Math.atan2(k.vel.x, -k.vel.z), rx = Math.cos(course), rz = Math.sin(course);
       // la gerbe part vers l'extérieur du virage
       const out = -Math.sign(slide > 0.25 ? -k.slip : k.lean || 1);
@@ -93,6 +94,21 @@ export class Spray {
         this.emit(x, height(x, z) + 0.03, z,
           k.vel.x * carry + rx * push + (r() - 0.5), k.vel.y * carry + w * (1.1 + speed * 0.055) * (0.4 + r()) + 0.25, k.vel.z * carry + rz * push + (r() - 0.5),
           0.35 + r() * (0.35 + 0.5 * w), wet ? 0.025 + r() * r() * 0.075 : 0.05 + r() * 0.12 + w * 0.16, wet ? 0.05 : 0.55);
+      }
+    }
+    // sortie de rail : un petit jet de givre raclé par les carres
+    if (this.rail && !k.ride.rail && k.fall < 0) for (let i = 0; i < 34; i++) {
+      const w = r() - 0.5, keep = 0.55 + r() * 0.35;
+      this.emit(k.pos.x + w * 1.3, k.pos.y + 0.02, k.pos.z + (r() - 0.5) * 0.4, k.vel.x * keep + w * 3.4, k.vel.y * keep + 0.4 + r() * 1.7, k.vel.z * keep, 0.25 + r() * 0.4, 0.05 + r() * 0.13, 0.5);
+    }
+    this.rail = k.ride.rail !== null;
+    if (soft && k.landings !== this.seen && (k.lastJump?.airTime ?? 0) > 0.22) {
+      // neige molle : un nuage à hauteur de corps, qui avance avec le skieur puis reste derrière lui et retombe
+      const hit = clamp((k.lastJump?.impact ?? 0) / 6.5, 0.3, 1.15), n = Math.min(this.max * 0.36, 250) * hit;
+      for (let i = 0; i < n; i++) {
+        const a = r() * 6.283, d = Math.sqrt(r()) * 0.75, high = r(), keep = 0.8 + r() * 0.2;
+        const x = k.pos.x + Math.cos(a) * d, z = k.pos.z + Math.sin(a) * d + 0.25;
+        this.emit(x, height(x, z) + 0.12 + high * 0.95 * hit, z, k.vel.x * keep + Math.cos(a) * 1.7 * hit, k.vel.y * 0.6 + (0.8 + 3.6 * high) * hit, k.vel.z * keep + Math.sin(a) * 1.5 * hit, 0.26 + r() * r() * 0.62, 0.22 + r() * 0.36, 0.9);
       }
     }
     if (k.landings !== this.seen) {

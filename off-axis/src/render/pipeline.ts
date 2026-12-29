@@ -160,6 +160,7 @@ export class Pipeline {
 
   /** Tous les morceaux de `root` reçoivent leur propre flou de mouvement. */
   follow(root: Object3D) {
+    this.movers.length = 0;
     root.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       const m = { o, now: new Matrix4(), was: new Matrix4() };

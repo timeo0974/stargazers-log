@@ -163,9 +163,9 @@ export const SNOWPARK: Course = {
   start: { s: START_S, u: EASY }, finish: FINISH_S, sMin: S_MIN, sMax: S_MAX,
   // neige de fin de journée : molle, usée, elle freine. La vitesse se règle presque toute seule entre 35 et 65 km/h
   snow: { mu: 0.035, dragUp: 0.006, dragTuck: 0.0036, dragAir: 0.0036 },
-  spin: 1.25,
+  powder: 2, spin: 1.25,
   // plus haute que sur Big Air : le module suivant reste visible par-dessus le skieur
-  view: { size: [0.225, 0.205], low: [2.05, 2.35], drop: [0.13, 0.1] },
+  view: { size: [0.205, 0.19], low: [2.75, 2.9], drop: [0.02, 0.04] },
   kickers: PARK_KICKERS, rails: RAILS,
   height, normalAt, baseHeight, centerX, halfWidth, netOffset, kickerHalf,
 };

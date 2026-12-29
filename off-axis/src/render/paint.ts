@@ -68,8 +68,8 @@ export function stripedSteel(a: Color, b: Color, pitch: number) {
     fragPars: `${REFLECT}\nvarying vec2 vTube; uniform vec3 uA, uB; uniform float uPitch; float bare = 0.;`,
     color: /* glsl */ `
       {
-        float f = vTube.y / uPitch + vTube.x, d = abs(fract(f) - .5) * 2., aa = fwidth(vTube.y / uPitch) * 1.5 + .004;
-        bare = smoothstep(.5 - aa, .5 + aa, d);
+        float f = vTube.y / uPitch + vTube.x * 2., d = abs(fract(f) - .5) * 2., aa = fwidth(vTube.y / uPitch) * 1.5 + .004;
+        bare = smoothstep(.5 - aa, .5 + aa, d) * step(.16, vTube.y); // le bout est peint en rouge
         // rayures d'usure le long du dessus, là où passent les carres
         float worn = smoothstep(.93, 1., max(cos(vTube.x * 6.2832), 0.)) * (.5 + .5 * sin(vTube.y * 61.) * sin(vTube.y * 23.7));
         diffuseColor.rgb = mix(mix(uA, uB, bare), uB * .8, worn * .3);
@@ -79,7 +79,7 @@ export function stripedSteel(a: Color, b: Color, pitch: number) {
         float nv = clamp(dot(normal, geometryViewDir), 0., 1.);
         vec3 seen = mirrored(geometryViewDir, normal, mix(.12, .24, bare));
         outgoingLight = mix(outgoingLight, outgoingLight * .38 + seen * uB * .72, bare * .8);
-        outgoingLight = mix(outgoingLight, seen, fresnel(.05, nv) * (1. - bare * .5));
+        outgoingLight = mix(outgoingLight, seen, fresnel(.05, nv) * mix(.42, .5, bare));
       }`,
     uniforms: { uA: { value: a }, uB: { value: b }, uPitch: { value: pitch } },
   });

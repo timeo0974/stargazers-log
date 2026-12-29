@@ -50,6 +50,8 @@ export interface Course {
   sMin: number;
   sMax: number;
   snow: Snow;
+  /** poudreuse soulevée : 1 = neige damée ferme de Big Air, plus = neige molle */
+  powder: number;
   /** vitesse de rotation en l'air : les petits sauts d'un park se tournent plus vite */
   spin: number;
   kickers: readonly Kicker[];

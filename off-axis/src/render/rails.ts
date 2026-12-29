@@ -7,7 +7,7 @@ import { reflects } from './mirror.ts';
 import { stripedSteel } from './paint.ts';
 import { castsShade } from './shade.ts';
 
-const RED = new Color(0.62, 0.022, 0.02), SILVER = new Color(0.8, 0.81, 0.84);
+const RED = new Color(0.62, 0.022, 0.02), SILVER = new Color(0.62, 0.63, 0.67);
 
 /** Tube : un cercle balayé le long de la courbe, fermé par deux bouts arrondis. uv = (tour, mètres). */
 function tubeGeometry(r: Rail) {
@@ -67,7 +67,7 @@ export function buildRails(course: Course) {
   const add = (b: BufferGeometry, m: MeshStandardMaterial) => { const k = new Mesh(b, m); k.matrixAutoUpdate = false; g.add(reflects(castsShade(castsNear(k)))); };
   for (const r of course.rails) {
     // l'hélice garde le même angle quel que soit le diamètre
-    if (r.kind === 'tube') add(tubeGeometry(r), stripedSteel(RED, SILVER, r.radius * 4.4));
+    if (r.kind === 'tube') add(tubeGeometry(r), stripedSteel(RED, SILVER, r.radius * 3.3));
     else {
       const w = r.half, h = r.radius * 2;
       add(sweep(r, [[-w + 0.05, 0], [w - 0.05, 0]]), deck);

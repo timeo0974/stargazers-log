@@ -91,3 +91,51 @@ export function netTexture(aniso: number) {
   t.colorSpace = SRGBColorSpace;
   return t;
 }
+
+/**
+ * Anciennes traces d'un park en fin de journée, vues de dessus : 32 m de large, 128 m de long, raccord en boucle.
+ * Gris moyen = neige intacte ; plus sombre = fond de trace ; plus clair = bourrelet.
+ */
+export function oldTracks(aniso: number) {
+  const W = 1024, H = 4096, c = document.createElement('canvas'), r = rng(77);
+  c.width = W; c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true })!, px = W / 32;
+  g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, W, H);
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const path = (f: (s: number) => number, a: number, b: number, off: number, width: number, style: string) => {
+    g.strokeStyle = style; g.lineWidth = Math.max(1, width * px);
+    for (const lap of [-128, 0, 128]) {
+      g.beginPath();
+      for (let s = a; s <= b; s += 1) { const e = 0.5, m = (f(s + e) - f(s - e)), l = Math.hypot(1, m), x = (f(s) + (off / l) + 16) * px, y = (s + lap - (off * m) / l) * px; if (s === a) g.moveTo(x, y); else g.lineTo(x, y); }
+      g.stroke();
+    }
+  };
+  const runs = 66;
+  for (let i = 0; i < runs; i++) {
+    // la plupart visent une des deux lignes, quelques-unes traversent toute la piste
+    const wild = r() < 0.34, home = (r() < 0.5 ? -4.5 : 4.5) + (r() - 0.5) * (wild ? 14 : 5.5), a = r() * 128, len = wild ? 24 + r() * 60 : 40 + r() * 86;
+    const w1 = 0.9 + r() * 3.4, p1 = r() * 6.28, k1 = (Math.PI * 2) / (18 + r() * 44), lean = wild ? (r() - 0.5) * 0.36 : (r() - 0.5) * 0.06;
+    const f = (s: number) => home + w1 * Math.sin((s - a) * k1 + p1) + lean * (s - a - len / 2);
+    const edge = 0.3 + r() * 0.5, gap = 0.13 + r() * 0.09, fresh = 0.2 + 0.8 * r() ** 2.2;
+    if (r() < 0.2) {
+      // dérapage : une large bande raclée, bourrelet d'un côté
+      const wide = 0.7 + r() * 0.9, b = a + 5 + r() * 9;
+      path(f, a, b, 0, wide, `rgba(98,98,98,${0.3 * fresh})`); path(f, a, b, wide / 2, 0.14, `rgba(214,214,214,${0.7 * fresh})`);
+      continue;
+    }
+    for (const side of [-gap, gap]) {
+      path(f, a, a + len, side + 0.07, 0.075, `rgba(196,196,196,${edge * fresh})`);
+      path(f, a, a + len, side - 0.07, 0.075, `rgba(196,196,196,${edge * fresh})`);
+      path(f, a, a + len, side, 0.095, `rgba(70,70,70,${0.62 * fresh})`);
+    }
+  }
+  // rouge et vert : pente en travers et en long, bleu : hauteur. Une seule lecture suffit au rendu
+  const src = g.getImageData(0, 0, W, H).data, out = new Uint8Array(W * H * 4), at = (x: number, y: number) => src[(((y + H) % H) * W + Math.min(W - 1, Math.max(0, x))) * 4];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    out[i] = 128 + (at(x + 1, y) - at(x - 1, y)) / 2; out[i + 1] = 128 + (at(x, y + 1) - at(x, y - 1)) / 2; out[i + 2] = at(x, y); out[i + 3] = 255;
+  }
+  const t = new DataTexture(out, W, H, RGBAFormat);
+  t.wrapS = t.wrapT = RepeatWrapping; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true;
+  return t;
+}

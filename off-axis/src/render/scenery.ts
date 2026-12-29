@@ -3,7 +3,7 @@ import {
 } from 'three';
 import type { Course } from '../course/course.ts';
 import { gradNoise, noise2, smooth } from '../course/maths.ts';
-import { weathered } from './atmosphere.ts';
+import { weathered, type PatchOptions } from './atmosphere.ts';
 import { castsNear } from './cascades.ts';
 import { reflects } from './mirror.ts';
 import { castsShade as bakes } from './shade.ts';
@@ -99,10 +99,10 @@ export function buildStart({ height }: Course) {
 }
 
 /** Arrivée : deux mâts bleus et une banderole unie. */
-export function buildFinish({ baseHeight, centerX, finish, halfWidth, height }: Course) {
-  const g = new Group(), s = finish, w = halfWidth(s) - 1;
-  const mast = weathered(new MeshStandardMaterial({ color: new Color(0.06, 0.17, 0.62), roughness: 0.5 }), { shade: 0.3, taps: 1 });
-  const cloth = weathered(new MeshStandardMaterial({ color: new Color(0.07, 0.2, 0.72), roughness: 0.9, side: DoubleSide }), { shade: 0.3, taps: 1 });
+export function buildFinish({ id, baseHeight, centerX, finish, halfWidth, height }: Course) {
+  const g = new Group(), s = finish, w = halfWidth(s) - 1, park = id === 'snowpark';
+  const mast = weathered(new MeshStandardMaterial({ color: park ? new Color(0.3, 0.32, 0.36) : new Color(0.06, 0.17, 0.62), roughness: 0.5 }), { shade: 0.3, taps: 1 });
+  const cloth = weathered(new MeshStandardMaterial({ color: park ? new Color(0.78, 0.04, 0.03) : new Color(0.07, 0.2, 0.72), roughness: 0.9, side: DoubleSide }), { shade: 0.3, taps: 1 });
   for (const k of [-1, 1]) {
     const x = centerX(s) + k * w, y = height(x, -s);
     g.add(castsShade(new Mesh(new CylinderGeometry(0.16, 0.22, 9.4, 10).translate(x, y + 4.4, -s), mast)));
@@ -112,9 +112,28 @@ export function buildFinish({ baseHeight, centerX, finish, halfWidth, height }: 
   return g;
 }
 
+/** Grand jour : la roche perce la neige, en bandes et en couloirs, au pixel près. */
+const ROCKY: PatchOptions = {
+  fragPars: /* glsl */ `
+    float mh(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+    float mn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+      return mix(mix(mix(mh(i), mh(i + vec3(1, 0, 0)), f.x), mix(mh(i + vec3(0, 1, 0)), mh(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(mh(i + vec3(0, 0, 1)), mh(i + vec3(1, 0, 1)), f.x), mix(mh(i + vec3(0, 1, 1)), mh(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+    float crag = 0.;`,
+  color: /* glsl */ `
+    {
+      vec3 wn = normalize(cross(dFdx(vWPos), dFdy(vWPos))); wn *= sign(wn.y);
+      vec3 q = vWPos * .0062;
+      float a = mn(q), b = mn(q * 2.7 + 9.), c = mn(q * vec3(7., 15., 7.));
+      // versants raides : roche ; replats et couloirs : neige
+      crag = smoothstep(.56, .68, (1. - wn.y) * 1.2 + (a - .5) * .62 + (b - .5) * .5 + (c - .5) * .36);
+      vec3 stone = mix(vec3(.028, .03, .042), vec3(.15, .135, .13), c);
+      diffuseColor.rgb = mix(vec3(.86, .885, .95), stone, crag);
+    }`,
+};
+
 /** Chaînes de montagnes lointaines : un relief polaire dont la brume sépare les plans. */
-export function buildMountains() {
-  const RINGS = 92, SECT = 440, cz = -620, base = -640;
+export function buildMountains(course: Course) {
+  const RINGS = 92, SECT = 440, cz = -620, base = -640, tall = course.id === 'snowpark' ? 0.74 : 1;
   /** arêtes vives en haut, versants doux en bas ; chaque octave est atténuée dans les creux */
   const ridged = (x: number, y: number) => {
     let v = 0, a = 0.56, w = 1;
@@ -137,7 +156,7 @@ export function buildMountains() {
       const lift = smooth(900, 2600, r) * (430 + 330 * smooth(2600, 7600, r)) * (1 - 0.2 * smooth(0.55, 1, ahead) * (1 - smooth(3800, 6500, r)));
       const peak = Math.pow(ridged(x * 0.00043 + 4.7, z * 0.00043 + 2.2), 1.5);
       const behind = smooth(0.1, -0.8, ahead) * smooth(800, 1500, r) * 420;
-      const y = base + lift * 0.35 + peak * lift * 1.75 + behind + 40 * noise2(x * 0.004, z * 0.004);
+      const y = base + lift * 0.35 + peak * lift * 1.75 * tall + behind + 40 * noise2(x * 0.004, z * 0.004);
       P.push([x, y, z]);
       pos.push(x, y, z);
       if (i < RINGS - 1) {
@@ -158,7 +177,7 @@ export function buildMountains() {
     col.set([c.r, c.g, c.b], i * 3);
   });
   g.setAttribute('color', new BufferAttribute(col, 3));
-  const m = new Mesh(g, weathered(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })));
+  const m = new Mesh(g, weathered(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), course.id === 'snowpark' ? ROCKY : {}));
   m.frustumCulled = false;
   return reflects(m);
 }
