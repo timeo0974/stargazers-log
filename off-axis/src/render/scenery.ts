@@ -1,11 +1,16 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, type Object3D,
 } from 'three';
 import { baseHeight, centerX, FINISH_S, halfWidth, height, netOffset, S_MAX } from '../course/course.ts';
 import { gradNoise, noise2, smooth } from '../course/maths.ts';
 import { weathered } from './atmosphere.ts';
-import { castsShade } from './shade.ts';
+import { castsNear } from './cascades.ts';
+import { reflects } from './mirror.ts';
+import { castsShade as bakes } from './shade.ts';
 import { netTexture } from './textures.ts';
+
+/** projette une ombre de près (cascades) comme de loin (carte précalculée) */
+const castsShade = <T extends Object3D>(o: T) => castsNear(bakes(o));
 
 const NET_FROM = 9, NET_TO = S_MAX - 90, NET_H = 1.35;
 
@@ -60,7 +65,6 @@ export function buildStart() {
   const snow = weathered(new MeshStandardMaterial({ color: new Color(0.86, 0.885, 0.94), roughness: 0.85 }), { shade: 0.3, taps: 2 });
   const add = (b: BufferGeometry, k: number, cast = true) => {
     const m = new Mesh(b, k < 0 ? snow : wood[k % 3]);
-    m.receiveShadow = true;
     if (cast) castsShade(m);
     g.add(m);
     return m;
@@ -68,7 +72,7 @@ export function buildStart() {
   // plancher : lattes en travers, dont le dessus épouse la fonction de hauteur
   for (let i = 0; i < 38; i++) {
     const s = -7.6 + i * 0.36, y = height(0, -s);
-    add(box(5.6 + r(i, 3) * 0.12, 0.12, 0.33, r(i, 7) * 0.05, y - 0.056, -s), i * 7 + ((i * i) % 5), false).receiveShadow = true;
+    add(box(5.6 + r(i, 3) * 0.12, 0.12, 0.33, r(i, 7) * 0.05, y - 0.056, -s), i * 7 + ((i * i) % 5), false);
   }
   // portique
   const z0 = 2.2, y0 = height(0, z0);
@@ -155,5 +159,5 @@ export function buildMountains() {
   g.setAttribute('color', new BufferAttribute(col, 3));
   const m = new Mesh(g, weathered(new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })));
   m.frustumCulled = false;
-  return m;
+  return reflects(m);
 }

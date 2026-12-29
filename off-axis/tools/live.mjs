@@ -5,7 +5,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let bad = 0;
 const check = (label, ok, info = '') => { console.log(`${ok ? 'ok    ' : 'ÉCHEC '} ${label} ${info}`); if (!ok) bad++; };
 if (only !== 'doigt') {
-  const { browser, page, errors } = await open(srv.url, { width: 320, height: 180, query: 'debug&ombres=1024' });
+  const { browser, page, errors } = await open(srv.url, { width: 320, height: 180, query: 'debug&ombres=1024&qualite=0' });
   check('menu affiché', (await state(page)).mode === 'menu');
   await page.click('#go');
   // temps que la boucle doit avoir simulé : la durée de chaque image, plafonnée à 0,1 s (en dessous de 10 i/s, le jeu ralentit)

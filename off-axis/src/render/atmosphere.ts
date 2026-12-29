@@ -1,6 +1,6 @@
 import {
   BackSide, Color, DirectionalLight, HemisphereLight, Mesh, ShaderChunk, ShaderMaterial, SphereGeometry, Vector3, Vector4,
-  type IUniform, type Material, type Scene, type Texture, Matrix4, Vector2,
+  type CubeTexture, type IUniform, type Material, type Scene, type Texture, Matrix4, Vector2,
 } from 'three';
 import { S_MAX, S_MIN } from '../course/course.ts';
 import { rad } from '../course/maths.ts';
@@ -42,6 +42,13 @@ export const air = {
   uZenith: { value: new Color() }, uMid: { value: new Color() }, uHorizon: { value: new Color() }, uGlow: { value: new Color() }, uDisc: { value: 1 },
   uShadeMap: { value: null as Texture | null }, uShadeMat: { value: new Matrix4() }, uShadeSpan: { value: new Vector2(1, 1) }, uShadeDepth: { value: 1 },
   uGround: { value: null as Texture | null },
+  // relief seul, sans arbres ni objets : complète les cascades, qui ne contiennent pas la neige
+  uReliefMap: { value: null as Texture | null },
+  // ombres en cascade
+  uCasc: { value: null as Texture | null }, uCascMat: { value: [new Matrix4(), new Matrix4(), new Matrix4()] }, uCascTexel: { value: new Vector3(1, 1, 1) }, uCascN: { value: 0 },
+  // reflets dynamiques, direction et couleur du soleil qui éclaire
+  uMirror: { value: null as CubeTexture | null }, uMirrorTop: { value: 7 }, uLight: { value: new Vector3() }, uLightCol: { value: new Color() }, uSkyCol: { value: new Color() },
+  uPom: { value: 0 },
   uTime: { value: 0 },
 } satisfies Record<string, IUniform>;
 
@@ -61,6 +68,37 @@ vec3 throughAir(vec3 col, vec3 wpos) {
   float s = pow(max(dot(d / D, uSun) * .5 + .5, 0.), 7.);
   return mix(col, mix(uFogCool, uFogWarm, s), f);
 }`;
+/**
+ * Ombres en cascade. Renvoie (lumière reçue, confiance) : la confiance tombe à zéro au bord de la dernière carte,
+ * où l'ombre précalculée prend le relais.
+ */
+export const CASCADE_FRAG = /* glsl */ `
+uniform highp sampler2DShadow uCasc;
+uniform mat4 uCascMat[3];
+uniform vec3 uCascTexel;
+uniform int uCascN;
+float cascadeTaps(vec3 c, int k, float soft) {
+  float s = 0., span = uCascTexel[k] * float(textureSize(uCasc, 0).y);
+  for (int i = 0; i < 8; i++) {
+    float f = (float(i) + .5) / 8., t = float(i) * 2.39996;
+    vec2 p = clamp(c.xy + vec2(cos(t), sin(t)) * sqrt(f) * soft / span, .002, .998);
+    s += texture(uCasc, vec3((p.x + float(k)) / 3., p.y, c.z));
+  }
+  return s / 8.;
+}
+vec2 cascadeLight(vec3 wpos, vec3 wn) {
+  float lit = 0., left = 1.;
+  for (int k = 0; k < uCascN && left > .003; k++) {
+    // décalage le long de la normale : l'objet ne s'ombre pas lui-même
+    vec3 c = (uCascMat[k] * vec4(wpos + wn * (uCascTexel[k] * 1.6 + .006), 1.)).xyz;
+    vec2 e = abs(c.xy * 2. - 1.);
+    float inside = (1. - smoothstep(.8, .97, max(e.x, e.y))) * step(c.z, 1.);
+    if (inside <= 0.) continue;
+    lit += left * inside * cascadeTaps(vec3(c.xy, c.z - (uCascTexel[k] * .9 + .004) / 329.), k, k == 0 ? .045 : k == 1 ? .1 : .24);
+    left *= 1. - inside;
+  }
+  return left < 1. ? vec2(lit / (1. - left), 1. - left) : vec2(1., 0.);
+}`;
 /** Ombre portée du décor fixe sur les objets, lue dans la carte de profondeur unique (rayon de flou en mètres). */
 export const SHADE_FRAG = /* glsl */ `
 uniform highp sampler2D uShadeMap;
@@ -76,6 +114,18 @@ float sunShade(vec3 wpos, float soft) {
     s += step(z, texture2D(uShadeMap, c.xy + vec2(cos(t), sin(t)) * sqrt(f) * soft / uShadeSpan).r);
   }
   return s / float(SHADE_TAPS);
+}
+uniform highp sampler2D uReliefMap;
+float reliefShade(vec3 wpos) {
+  vec4 c = uShadeMat * vec4(wpos, 1.);
+  if (c.x < 0. || c.x > 1. || c.y < 0. || c.y > 1.) return 1.;
+  return clamp(1. - ((c.z - texture2D(uReliefMap, c.xy).r) * uShadeDepth - 1.2) / 1.5, 0., 1.);
+}
+vec3 worldNormal(vec3 n) { return normalize((vec4(n, 0.) * viewMatrix).xyz); }
+float objectLight(vec3 wpos, vec3 wn, float soft) {
+  vec2 c = cascadeLight(wpos, wn);
+  float near = c.y > 0. ? c.x * reliefShade(wpos) : 1.;
+  return c.y >= 1. ? near : mix(sunShade(wpos, soft), near, c.y);
 }`;
 
 /**
@@ -98,6 +148,8 @@ export interface PatchOptions {
   /** reçoit les ombres du décor fixe : rayon de flou en mètres, 0 pour s'en passer */
   shade?: number;
   taps?: number;
+  /** juste avant l'écriture de la couleur : peut modifier `outgoingLight` (repère caméra) */
+  after?: string;
   /** expression GLSL d'éclairage direct, à la place de la lecture d'ombre (la neige lit sa texture précalculée) */
   lit?: string;
 }
@@ -105,6 +157,8 @@ export interface PatchOptions {
 /** Donne à un matériau standard la brume et les ombres du jeu. */
 export function weathered<T extends Material>(m: T, o: PatchOptions = {}): T {
   const shade = o.shade ?? 0;
+  // objets : cascades de près, carte de profondeur unique au loin
+  const lit = o.lit ?? (shade > 0 ? `objectLight(vWPos, worldNormal(normal), ${shade.toFixed(2)})` : '');
   Object.assign(m, { fog: false });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, air, o.uniforms);
@@ -112,20 +166,20 @@ export function weathered<T extends Material>(m: T, o: PatchOptions = {}): T {
       .replace('#include <common>', `#include <common>\n${AIR_VERT}\n${o.vertPars ?? ''}`)
       .replace('#include <fog_vertex>', `${AIR_VERT_MAIN}\n${o.vertMain ?? ''}`);
     let f = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${AIR_FRAG}\n${shade > 0 ? `#define SHADE_TAPS ${o.taps ?? 6}\n${SHADE_FRAG}` : ''}\n${o.fragPars ?? ''}`)
+      .replace('#include <common>', `#include <common>\n${AIR_FRAG}\n${lit ? `float sunLit = 1.;\n${CASCADE_FRAG}` : ''}\n${shade > 0 ? `#define SHADE_TAPS ${o.taps ?? 6}\n${SHADE_FRAG}` : ''}\n${o.fragPars ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal ?? ''}`)
-      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\ngl_FragColor.rgb = throughAir(gl_FragColor.rgb, vWPos);`);
-    const lit = o.lit ?? (shade > 0 ? `sunShade(vWPos, ${shade.toFixed(2)})` : '');
+      .replace('#include <opaque_fragment>', `${o.after ?? ''}\n#include <opaque_fragment>\ngl_FragColor.rgb = throughAir(gl_FragColor.rgb, vWPos);`);
     if (lit)
       f = f.replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace(
         'getDirectionalLightInfo( directionalLight, directLight );',
         `getDirectionalLightInfo( directionalLight, directLight );
-         directLight.color *= ${lit};`,
+         sunLit = ${lit};
+         directLight.color *= sunLit;`,
       ));
     sh.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => JSON.stringify([o.vertPars, o.vertMain, o.fragPars, o.color, o.normal, shade, o.taps, o.lit]);
+  m.customProgramCacheKey = () => JSON.stringify([o.vertPars, o.vertMain, o.fragPars, o.color, o.normal, o.after, shade, o.taps, o.lit]);
   return m;
 }
 
@@ -172,13 +226,6 @@ export class Atmosphere {
     }));
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -10;
-    // l'ombre dynamique ne couvre que le skieur : petite, donc nette
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
-    const c = this.sun.shadow.camera;
-    c.left = c.bottom = -4.5; c.right = c.top = 4.5; c.near = 1; c.far = 260;
-    this.sun.shadow.bias = -0.0006;
-    this.sun.shadow.radius = 2.5;
     scene.add(this.sky, this.hemi, this.sun, this.sun.target);
   }
 
@@ -188,6 +235,7 @@ export class Atmosphere {
     for (const [u, c] of [['uFogCool', m.fogCool], ['uFogWarm', m.fogWarm], ['uZenith', m.zenith], ['uMid', m.mid], ['uHorizon', m.horizon], ['uGlow', m.glow]] as const)
       air[u].value.copy(c);
     this.sun.color.copy(m.lightColor); this.sun.intensity = m.lightPower;
+    air.uLight.value.copy(m.light); air.uLightCol.value.copy(m.lightColor).multiplyScalar(m.lightPower); air.uSkyCol.value.copy(m.skyLight).multiplyScalar(m.skyPower);
     this.hemi.color.copy(m.skyLight); this.hemi.groundColor.copy(m.groundLight); this.hemi.intensity = m.skyPower;
   }
 

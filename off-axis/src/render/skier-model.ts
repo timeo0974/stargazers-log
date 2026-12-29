@@ -4,6 +4,8 @@ import {
 import { clamp, damp, lerp, rad, sat, smooth } from '../course/maths.ts';
 import type { Snapshot } from '../physics/view.ts';
 import { weathered } from './atmosphere.ts';
+import { castsNear } from './cascades.ts';
+import { flakePaint, visor } from './paint.ts';
 
 const SHIN = 0.43, THIGH = 0.45, UPPER = 0.3, FORE = 0.29;
 const ANKLE = 0.13;
@@ -79,13 +81,12 @@ export class SkierModel {
   constructor(outfit: Outfit) {
     const mat = (color: number, roughness = 0.88) => weathered(new MeshStandardMaterial({ color, roughness }), { shade: 0.35, taps: 5 });
     this.mats = {
-      hoodie: mat(outfit.hoodie), trim: mat(outfit.trim), pants: mat(outfit.pants, 0.8), helmet: mat(outfit.helmet, 0.42), lens: mat(outfit.lens, 0.12),
+      hoodie: mat(outfit.hoodie), trim: mat(outfit.trim), pants: mat(outfit.pants, 0.8), helmet: flakePaint({ color: outfit.helmet }, {}, 0.26), lens: visor(outfit.lens),
       ski: mat(outfit.ski, 0.35), tip: mat(outfit.tip, 0.4), glove: mat(outfit.glove), skin: mat(0xb9826a, 0.7), boot: mat(0x2b2f3a, 0.5), pole: mat(0xd8dbe2, 0.35),
     };
     const m = this.mats;
     const add = (name: string, g: BufferGeometry, k: MeshStandardMaterial, parent: Group = this.root) => {
       const mesh = new Mesh(g, k);
-      mesh.castShadow = mesh.receiveShadow = true;
       parent.add(mesh);
       this.parts[name] = mesh;
       return mesh;
@@ -96,12 +97,11 @@ export class SkierModel {
     const upper = tube([[0.03, -0.12], [0.092, -0.02], [0.098, 0.35], [0.088, 1], [0.04, 1.1]], 12);
     const fore = tube([[0.04, -0.12], [0.09, 0], [0.09, 0.4], [0.078, 0.8], [0.062, 0.92], [0.05, 0.94]], 12);
     const skiG = skiGeometry();
-    const skiMat = weathered(new MeshStandardMaterial({ roughness: 0.35, vertexColors: true }), {
-      shade: 0.35, taps: 4,
+    const skiMat = flakePaint({ vertexColors: true, metalness: 0.6 }, {
       fragPars: 'uniform vec3 uBody, uTip;',
       color: 'diffuseColor.rgb = mix(mix(uBody, uTip, step(.5, vColor.r)), vec3(.05), step(.5, vColor.g) * .8);',
       uniforms: { uBody: { value: new Color(outfit.ski) }, uTip: { value: new Color(outfit.tip) } },
-    });
+    }, 0.34);
     for (const s of ['g', 'd']) {
       add('cuisse' + s, thigh, m.pants); add('tibia' + s, shin, m.pants); add('genou' + s, new SphereGeometry(0.133, 14, 10), m.pants);
       add('bras' + s, upper, m.hoodie); add('avant' + s, fore, m.hoodie); add('coude' + s, new SphereGeometry(0.088, 12, 8), m.hoodie);
@@ -110,11 +110,9 @@ export class SkierModel {
       add('panier' + s, new TorusGeometry(0.04, 0.008, 5, 12).rotateX(Math.PI / 2).translate(0, -1.0, 0), m.boot, this.parts['baton' + s] as unknown as Group);
       const ski = new Group();
       const mesh = new Mesh(skiG, skiMat);
-      mesh.castShadow = mesh.receiveShadow = true;
       const boot = new Mesh(new CapsuleGeometry(0.062, 0.17, 5, 12).rotateX(Math.PI / 2).scale(0.92, 1.05, 1).translate(0, 0.085, -0.02), m.boot);
       const cuff = new Mesh(new CylinderGeometry(0.068, 0.075, 0.2, 12).rotateX(-0.2).translate(0, 0.2, 0.03), m.boot);
       const plate = new Mesh(new BoxGeometry(0.07, 0.022, 0.4).translate(0, 0.028, 0), m.boot);
-      for (const o of [boot, cuff, plate]) o.castShadow = o.receiveShadow = true;
       ski.add(mesh, boot, cuff, plate);
       this.root.add(ski);
       this.skis.push(ski);
@@ -133,6 +131,7 @@ export class SkierModel {
     add('col', new CylinderGeometry(0.083, 0.11, 0.12, 14).translate(0, -0.165, 0.005), m.trim, this.helmet);
     add('masque', new SphereGeometry(0.128, 18, 10, 0, Math.PI * 2, 1.15, 0.85).scale(0.98, 0.98, 1.12).translate(0, 0.005, -0.028), m.lens, this.helmet);
     add('sangle', new TorusGeometry(0.139, 0.016, 6, 24).rotateX(Math.PI / 2 + 0.05).scale(0.98, 1, 1.13).translate(0, 0.005, 0), m.boot, this.helmet);
+    castsNear(this.root);
   }
 
   private span(name: string, a: Vector3, b: Vector3) {

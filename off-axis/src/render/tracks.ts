@@ -34,24 +34,36 @@ export class Tracks {
     g.setDrawRange(0, 0);
     const m = weathered(new MeshStandardMaterial({ color: new Color(0.8, 0.83, 0.9), roughness: 0.6, transparent: true, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), {
       // aCut : position en travers (-1 … 1), profondeur, direction de travers
-      vertPars: 'attribute vec4 aCut; varying vec4 vCut;', vertMain: 'vCut = aCut;', fragPars: 'varying vec4 vCut;',
+      vertPars: 'attribute vec4 aCut; varying vec4 vCut;', vertMain: 'vCut = aCut;', fragPars: /* glsl */ `
+        varying vec4 vCut;
+        uniform float uPom;
+        float cutAt(float x) { float a = abs(x); return -(1. - smoothstep(.5, .74, a)) + .22 * smoothstep(.72, .85, a) * (1. - smoothstep(.87, 1., a)); }`,
       color: /* glsl */ `
-        float av = abs(vCut.x), px = max(fwidth(vCut.x), .001);
+        // relief en parallaxe : le regard descend jusqu'au fond de la trace, profond de quelques centimètres
+        float wide = max(length(vCut.zw), .01);
+        vec2 across = vCut.zw / wide;
+        float cx = vCut.x;
+        if (uPom > 0.) {
+          vec3 gn = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz), v = normalize(cameraPosition - vWPos);
+          float slide = -dot(v.xz, across) / max(dot(v, gn), .12) * min(.045, wide * .4) * vCut.y / wide;
+          float d = 0.;
+          for (int i = 0; i < 10; i++) { if (d >= -cutAt(cx)) break; d += .1; cx = clamp(vCut.x + slide * d, -1., 1.); }
+        }
+        float av = abs(cx), px = max(fwidth(vCut.x), .001);
         float floorIn = 1. - smoothstep(.5, .72, av), wall = smoothstep(.42, .6, av) * (1. - smoothstep(.66, .8, av));
         diffuseColor.rgb *= mix(1.04, .8, floorIn) - wall * .22;
-        diffuseColor.a *= (1. - smoothstep(1. - max(.16, px), 1., av)) * vCut.y;`,
+        diffuseColor.a *= (1. - smoothstep(1. - max(.16, px), 1., abs(vCut.x))) * vCut.y;`,
       normal: /* glsl */ `
         {
           float lip = smoothstep(.74, .86, av) * (1. - smoothstep(.88, 1., av));
-          float tilt = sign(vCut.x) * (-wall * 1.5 + lip * .5) * vCut.y;
-          vec3 w = normalize((vec4(normal, 0.) * viewMatrix).xyz + vec3(vCut.z, 0., vCut.w) * tilt);
+          float tilt = sign(cx) * (-wall * 1.5 + lip * .5) * vCut.y;
+          vec3 w = normalize((vec4(normal, 0.) * viewMatrix).xyz + vec3(across.x, 0., across.y) * tilt);
           normal = normalize((viewMatrix * vec4(w, 0.)).xyz);
         }`,
       shade: 0.5, taps: 6,
     });
     this.mesh = new Mesh(g, m);
     this.mesh.frustumCulled = false;
-    this.mesh.receiveShadow = true;
     this.mesh.renderOrder = 1;
   }
 
@@ -76,7 +88,7 @@ export class Tracks {
         normalAt(x, z, nn);
         this.pos.setXYZ(i, x, height(x, z) + 0.01, z);
         this.nor.setXYZ(i, nn.x, nn.y, nn.z);
-        this.cut.setXYZW(i, v, bite, rx, rz);
+        this.cut.setXYZW(i, v, bite, rx * width, rz * width);
       }
     }
     if (this.joined) {

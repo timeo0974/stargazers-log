@@ -1,7 +1,8 @@
-import { BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshStandardMaterial, Sphere, Vector3, Vector4 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshStandardMaterial, Sphere, Vector3, Vector4, type Texture } from 'three';
 import { centerX, halfWidth, height, KICKERS, normalAt, S_MAX, S_MIN } from '../course/course.ts';
 import { GROUND_UV, weathered } from './atmosphere.ts';
-import { castsShade } from './shade.ts';
+import { reflects } from './mirror.ts';
+import { castsShade, RELIEF_LAYER } from './shade.ts';
 import { CORDUROY, corduroy, powder } from './textures.ts';
 
 /** Colonnes du maillage, en décalage latéral par rapport à l'axe de la piste. Serrées là où l'on skie. */
@@ -24,15 +25,51 @@ export function rows(): number[] {
   return [...near, ...fixed].sort((a, b) => a - b);
 }
 
+/** Profondeur des stries, en mètres. */
+const GROOVE = 0.03;
+
 const COLOR = /* glsl */ `
   float u = vSnow.x, hw = vSnow.y, s = -vWPos.z, au = abs(u);
   float farness = length(vWPos - cameraPosition);
-  vec2 cuv = vec2(u / ${CORDUROY.width.toFixed(1)}, s / ${CORDUROY.length.toFixed(1)});
-  vec4 cord = texture2D(uCord, cuv);
+  const vec2 TILE = vec2(${CORDUROY.width.toFixed(1)}, ${CORDUROY.length.toFixed(1)});
+  vec2 cuv = vec2(u, s) / TILE;
   vec4 wide = texture2D(uPowder, vec2(u, s) / 9.);
   vec4 fine = texture2D(uPowder, vec2(u, s) / 2.3 + wide.xy * .2);
   // bord de piste irrégulier
   groomed = 1. - smoothstep(-.35, .7, au - hw + (wide.b - .5) * 2.4);
+  snowN = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz);
+  float carved = groomed * (1. - smoothstep(9., 17., farness));
+  vec4 cord;
+  if (uPom > 0. && carved > .01) {
+    // relief en parallaxe : le regard descend dans les sillons au lieu de glisser sur une image plate
+    vec3 tx = normalize(vec3(1., 0., 0.) - snowN * snowN.x), ts = cross(snowN, tx), v = normalize(cameraPosition - vWPos);
+    vec2 dx = dFdx(cuv), dy = dFdy(cuv);
+    float deep = ${GROOVE.toFixed(3)} * carved, up = max(dot(v, snowN), .1);
+    vec2 slide = -vec2(dot(v, tx), dot(v, ts)) / up * deep / TILE;
+    float dt = 1. / uPom, d = 0., was = 0., h = 0.;
+    vec2 q = cuv;
+    for (int i = 0; i < 32; i++) {
+      h = 1. - textureGrad(uCord, q, dx, dy).b;
+      if (d >= h || float(i) >= uPom) break;
+      was = h - d; d += dt; q = cuv + slide * d;
+    }
+    float over = d - h;
+    d -= dt * clamp(over / max(over + was, 1e-4), 0., 1.);
+    q = cuv + slide * d;
+    cord = textureGrad(uCord, q, dx, dy);
+    // le soleil rase la piste : chaque crête met son sillon à l'ombre
+    vec3 l = vec3(dot(uLight, tx), dot(uLight, ts), dot(uLight, snowN));
+    if (l.z > .02) {
+      vec2 run = l.xy / l.z * deep / TILE;
+      float block = 0.;
+      for (int i = 1; i <= 6; i++) {
+        float t = float(i) / 6. * d;
+        block = max(block, (textureGrad(uCord, q + run * t, dx, dy).b - (1. - d + t)) * (1.15 - float(i) / 6. * .7));
+      }
+      snowSelf = mix(1., .42, smoothstep(.02, .3, block) * smoothstep(0., .25, carved));
+    }
+    cuv = q;
+  } else cord = texture2D(uCord, cuv);
   // passages de dameuse : une couture tous les 5,2 m, teinte légèrement différente d'une bande à l'autre
   float lane = u / 5.2 + .5, li = floor(lane), lf = abs(fract(lane) - .5);
   float seam = smoothstep(.485, .497, lf) * groomed;
@@ -84,7 +121,11 @@ const NORMAL = /* glsl */ `
   }
 `;
 
+/** Partagée avec l'eau de la mare. */
+export const POWDER = { value: null as Texture | null };
+
 export function snowMaterial(aniso: number) {
+  POWDER.value = powder(aniso);
   const m = new MeshStandardMaterial({ color: new Color(1, 1, 1), roughness: 0.78, metalness: 0 });
   return weathered(m, {
     vertPars: 'attribute vec2 aSnow; varying vec2 vSnow;',
@@ -92,7 +133,16 @@ export function snowMaterial(aniso: number) {
     fragPars: /* glsl */ `
       varying vec2 vSnow;
       uniform sampler2D uCord, uPowder, uGround;
+      uniform vec3 uLight;
+      uniform float uPom;
+      vec3 snowN = vec3(0., 1., 0.);
+      float snowSelf = 1.;
       ${GROUND_UV}
+      float groundLight(vec2 snow, vec3 wpos) {
+        // de près : cascades + ombre du relief ; au loin : lumière précalculée
+        vec2 g = texture2D(uGround, groundUv(snow.x, -wpos.z)).rg, c = cascadeLight(wpos, snowN);
+        return mix(g.r, min(g.g, c.x), c.y) * snowSelf;
+      }
       uniform vec4 uKick[3];
       uniform float uFinish;
       float groomed = 0.;
@@ -104,11 +154,11 @@ export function snowMaterial(aniso: number) {
     normal: NORMAL,
     uniforms: {
       uCord: { value: corduroy(aniso) },
-      uPowder: { value: powder(aniso) },
+      uPowder: POWDER,
       uKick: { value: KICKERS.map((k) => new Vector4(k.lip, k.run, k.half, k.knuckle)) },
       uFinish: { value: 1100 },
     },
-    lit: 'texture2D(uGround, groundUv(vSnow.x, -vWPos.z)).r',
+    lit: 'groundLight(vSnow, vWPos)',
   });
 }
 
@@ -149,9 +199,9 @@ export function buildTerrain(aniso: number) {
     g.computeBoundingSphere();
     g.boundingSphere ??= new Sphere();
     const m = new Mesh(g, mat);
-    m.receiveShadow = true;
     m.matrixAutoUpdate = false;
-    group.add(castsShade(m));
+    m.layers.enable(RELIEF_LAYER);
+    group.add(reflects(castsShade(m)));
   }
   return group;
 }

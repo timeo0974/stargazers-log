@@ -46,7 +46,8 @@ export class Flakes {
       fragmentShader: /* glsl */ `
         varying float vA; varying vec2 vQ; uniform vec3 uFogWarm;
         void main() {
-          float a = vA * (1. - vQ.x * vQ.x) * (1. - pow(abs(vQ.y), 4.));
+          // en HDR, un alpha négatif creuserait un trou coloré
+          float a = vA * max(1. - vQ.x * vQ.x, 0.) * max(1. - pow(abs(vQ.y), 4.), 0.);
           gl_FragColor = vec4(mix(uFogWarm, vec3(1.1), .55), a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

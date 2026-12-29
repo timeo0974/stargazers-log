@@ -2,6 +2,8 @@ import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, 
 import { centerX, height, netOffset, S_MAX } from '../course/course.ts';
 import { noise2, rng } from '../course/maths.ts';
 import { weathered } from './atmosphere.ts';
+import { CAST_LAYER, castsNear } from './cascades.ts';
+import { reflects } from './mirror.ts';
 import { castsShade } from './shade.ts';
 
 const NEEDLE = new Color(0.035, 0.075, 0.095), NEEDLE_TIP = new Color(0.08, 0.14, 0.16), SNOW = new Color(0.84, 0.88, 0.96), BARK = new Color(0.1, 0.065, 0.055);
@@ -94,8 +96,17 @@ export class Forest {
     const spots = plantForest(count);
     const mat = weathered(new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), {
       shade: 0.3, taps: 2,
-      // lueur à contre-jour sur la neige des branches
-      fragPars: '',
+      // translucidité : à contre-jour, le soleil traverse les aiguilles (vert doré) et un peu la neige des branches (rose)
+      fragPars: 'uniform vec3 uLight, uLightCol;',
+      after: /* glsl */ `
+        {
+          vec3 l = normalize((viewMatrix * vec4(uLight, 0.)).xyz);
+          float through = pow(clamp(dot(geometryViewDir, -normalize(l + normal * .45)), 0., 1.), 3.);
+          float snowy = smoothstep(.16, .6, vColor.g), wood = step(vColor.b, vColor.r);
+          // l'autre face de la branche est éclairée même quand celle-ci est à l'ombre de sa propre épaisseur
+          float reach = mix(.35, 1., sunLit) * (1. - wood);
+          outgoingLight += uLightCol * through * reach * mix(vec3(.026, .052, .014), vec3(.034, .018, .015), snowy);
+        }`,
     });
     const near = [fir(9, 12, 11), fir(8, 12, 23), fir(10, 10, 37)], far = fir(4, 6, 5);
     const byLot = new Map<number, TreeSpot[]>();
@@ -115,10 +126,10 @@ export class Forest {
       return mesh;
     };
     for (const [k, list] of byLot) {
-      const farMesh = castsShade(fill(new InstancedMesh(far, mat, list.length), list));
+      const farMesh = reflects(castsNear(castsShade(fill(new InstancedMesh(far, mat, list.length), list))));
       const nears = near.map((g, kind) => {
         const l = list.filter((t) => t.kind === kind);
-        return fill(new InstancedMesh(g, mat, l.length), l);
+        return castsNear(fill(new InstancedMesh(g, mat, l.length), l));
       });
       this.lots.push({ z: -(k + 0.5) * LOT, near: nears, far: farMesh });
     }
@@ -132,7 +143,9 @@ export class Forest {
   update(camZ: number) {
     for (const l of this.lots) {
       const d = Math.abs(l.z - camZ) - LOT / 2, close = d < this.nearRange, behind = l.z - camZ > LOT;
-      l.far.visible = !close && !behind;
+      l.far.visible = !behind;
+      // de près, l'arbre simplifié ne sert plus que dans les reflets
+      for (const k of [0, CAST_LAYER]) if (close) l.far.layers.disable(k); else l.far.layers.enable(k);
       for (const n of l.near) n.visible = close && !behind;
     }
   }

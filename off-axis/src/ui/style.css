@@ -13,7 +13,7 @@ body { position: fixed; inset: 0; user-select: none; -webkit-user-select: none; 
 .bas b { font-size: clamp(44px, 9vmin, 84px); line-height: .85; font-weight: 900; font-variant-numeric: tabular-nums; }
 #note { position: absolute; left: 0; right: 0; top: 17%; margin: 0; text-align: center; font-size: clamp(18px, 3.6vmin, 30px); font-weight: 800; font-style: italic; opacity: 0; transition: opacity .25s; }
 #note.on { opacity: 1; }
-#menu { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; text-align: center; background: linear-gradient(rgb(27 32 88 / .5), rgb(27 32 88 / .2) 45%, rgb(27 32 88 / .55)); }
+#menu { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto; touch-action: pan-y; gap: 12px; padding: 20px; text-align: center; background: linear-gradient(rgb(27 32 88 / .5), rgb(27 32 88 / .2) 45%, rgb(27 32 88 / .55)); }
 #menu h1 { margin: 0; font-size: clamp(46px, 13vmin, 116px); line-height: .9; font-weight: 900; font-style: italic; letter-spacing: -.03em; }
 #menu p { margin: 0; }
 #aide { margin: 6px 0 0; padding: 0; display: grid; gap: 7px; font-size: 14px; max-width: 900px; }
@@ -25,9 +25,9 @@ kbd { font: inherit; border: 1.5px solid rgb(255 255 255 / .75); border-radius: 
 button { font: inherit; color: inherit; }
 #go { min-height: 52px; padding: 0 34px; border: 0; border-radius: 4px; background: #fff; color: #1d2561; font-weight: 800; font-size: 18px; cursor: pointer; }
 #re { min-height: 46px; padding: 0 26px; border: 2px solid #fff; border-radius: 4px; background: none; cursor: pointer; }
-#aider { min-height: 44px; padding: 0 14px; border: 0; background: none; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+#aider, #image { min-height: 44px; padding: 0 14px; border: 0; background: none; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 #go:disabled { background: rgb(255 255 255 / .35); color: #fff; cursor: progress; }
-#go:focus-visible, #re:focus-visible, #aider:focus-visible, #pause:focus-visible { outline: 3px solid #ff9a5c; outline-offset: 3px; }
+#go:focus-visible, #re:focus-visible, #aider:focus-visible, #image:focus-visible, #pause:focus-visible { outline: 3px solid #ff9a5c; outline-offset: 3px; }
 #pause { position: absolute; right: var(--marge-d); top: max(12px, env(safe-area-inset-top)); width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgb(24 30 84 / .4); font-weight: 900; }
 #pop { position: absolute; right: calc(var(--marge-d) + 6px); bottom: calc(max(14px, env(safe-area-inset-bottom)) + clamp(44px, 9vmin, 84px) + 26px); width: 96px; height: 96px; border: 2px solid rgb(255 255 255 / .75); border-radius: 50%; background: rgb(24 30 84 / .34); font-size: 21px; font-weight: 900; font-style: italic; touch-action: none; -webkit-touch-callout: none; }
 #pop.on { background: rgb(255 255 255 / .8); color: #1d2561; transform: scale(.93); }
@@ -37,4 +37,7 @@ button { font: inherit; color: inherit; }
 #stick div { position: absolute; left: -27px; top: -27px; width: 54px; height: 54px; border-radius: 50%; background: rgb(255 255 255 / .85); }
 #debug { position: absolute; left: var(--marge); bottom: max(12px, env(safe-area-inset-bottom)); margin: 0; padding: 8px 11px; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; background: rgb(10 12 40 / .62); border-radius: 4px; pointer-events: none; }
 body:has(#menu:not([hidden])) #debug { display: none; }
-@media (max-height: 420px) { #menu { gap: 5px; padding: 8px 20px; } #menu h1 { font-size: 34px; } #aide { margin: 0; gap: 3px; font-size: 13px; } #go { min-height: 46px; } }
+/* les enfants gardent leur taille : sur un petit écran, le menu défile au lieu de s'écraser */
+#menu > * { flex: none; }
+#options { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 10px; }
+@media (max-height: 420px) { #aider, #image { min-height: 36px; } #menu { gap: 5px; padding: 8px 20px; } #menu h1 { font-size: 34px; } #aide { margin: 0; gap: 3px; font-size: 13px; } #go { min-height: 46px; } }
