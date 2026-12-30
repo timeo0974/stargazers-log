@@ -99,10 +99,10 @@ Rayon de coupe d'environ 17 m. Slalom de 0,5 à 1 s par virage : 15 à 42 % plus
 
 | | Durée | Vitesse la plus basse / médiane / la plus haute | Chutes |
 |---|---|---|---|
-| Ligne facile, sans W | 55,2 s | 38 / 51 / 71 km/h | 0 |
-| Ligne facile, W | 49,2 s | 41 / 59 / 78 km/h | 0 |
-| Ligne difficile, sans W | 57,9 s | 30 / 49 / 71 km/h | 0 |
-| Ligne difficile, W | 51,0 s | 40 / 59 / 80 km/h | 0 |
+| Ligne facile, sans W | 55,1 s | 38 / 51 / 73 km/h | 0 |
+| Ligne facile, W | 49,0 s | 41 / 59 / 81 km/h | 0 |
+| Ligne difficile, sans W | 57,7 s | 31 / 49 / 74 km/h | 0 |
+| Ligne difficile, W | 50,9 s | 40 / 59 / 82 km/h | 0 |
 
 Rails : accroche seulement par le dessus et à 35 cm de l'axe au plus ; décalé de 60 cm ou trop bas, il n'y a pas d'accroche. En slide, les skis restent à moins de 1 cm du tube. Même résultat à 30, 60 et 144 images par seconde.
 
@@ -170,7 +170,7 @@ Les outils de capture lisent `dist/` : lancer `npm run build` avant.
 
 ### Restes connus du Snowpark
 
-- Pointe à 78-80 km/h après le kicker final avec W, au-dessus des 65 km/h visés.
+- Pointe à 81-82 km/h après le kicker final avec W, au-dessus des 65 km/h visés.
 - Les kickers donnent 0,9 à 1,9 s en l'air sans pop : un 180 ou un 360, pas de cork 720.
 - Neige moins granuleuse que la référence, sapins un peu réguliers, textures peintes par le code et non photographiées.
 - En rendu logiciel, une image coûte encore 1,6 fois celle de Big Air.
