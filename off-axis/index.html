@@ -23,6 +23,7 @@
     <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle class="plein" cx="18" cy="18" r="15"/></svg>
     <b></b><em></em><small></small>
   </div>
+  <div id="conseil" aria-live="polite"><b></b><small></small></div>
   <p id="note" aria-live="polite"></p>
   <div id="cours" hidden>
     <p><b class="titre"></b> <span class="bilan"></span></p>
@@ -35,6 +36,7 @@
   </div>
 </div>
 <div id="stick" aria-hidden="true"><div></div></div>
+<div id="fleches" aria-hidden="true"><i>→</i><i>↓</i></div>
 <div id="jeu" hidden>
   <button id="pause" type="button" tabindex="-1" aria-label="Pause">II</button>
   <button id="retour" type="button" tabindex="-1" aria-label="Repartir du dernier checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4.5c5-3 7 3 12 .3v8.7c-5 2.7-7-3.3-12-.3"/></svg><kbd>C</kbd></button>
@@ -74,6 +76,7 @@
       <label for="vol-effets">Effets</label><div class="glisse"><input id="vol-effets" type="range" min="0" max="100" step="5"><output></output></div>
       <span id="t-qualite">Qualité</span><div id="qualite" class="choix" role="radiogroup" aria-labelledby="t-qualite"></div>
       <span id="t-aides">Aides</span><div><div id="aides" class="choix" role="radiogroup" aria-labelledby="t-aides"></div><p id="aides-texte"></p></div>
+      <span id="t-guide">Guide</span><div><div class="choix"><button id="guide" type="button" role="switch" aria-labelledby="t-guide"></button></div><p>Dit quoi presser avant un saut, et quand lâcher en l’air.</p></div>
       <span id="t-vibre">Vibrations</span><div class="choix"><button id="vibre" type="button" role="switch" aria-labelledby="t-vibre"></button></div>
     </div>
     <div class="suite"><button type="button" class="retour">Retour</button></div>
@@ -81,6 +84,7 @@
   <section data-ecran="commandes" aria-label="Commandes" hidden>
     <h2>Commandes</h2>
     <div id="manette" class="choix" role="radiogroup" aria-label="Appareil"></div>
+    <div id="gestes"></div>
     <dl id="aide"></dl>
     <div class="suite"><button type="button" class="retour">Retour</button></div>
   </section>

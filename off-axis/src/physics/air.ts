@@ -68,6 +68,8 @@ export class AirRotation {
   group = 0;
   /** un peu plus rapide après un pop réussi */
   boost = 1;
+  /** Assisté, petit kicker : toute la rotation va plus vite, freinage compris */
+  quick = 1;
   /** l'aide peut encore corriger ça sur la vrille, en radians */
   aid = 0;
   /** … et ce qu'elle a corrigé sur la bascule */
@@ -106,6 +108,13 @@ export class AirRotation {
   /** bras et jambes grands ouverts */
   wide = 0;
 
+  /** Devient une copie exacte de `o`, sans créer d'objet : sert à prévoir la suite sans toucher au vrai skieur. */
+  copy(o: AirRotation) {
+    const a = this as unknown as Record<string, unknown>, b = o as unknown as Record<string, unknown>;
+    for (const k in b) { const v = b[k]; if (v instanceof Vector3) (a[k] as Vector3).copy(v); else if (v instanceof Quaternion) (a[k] as Quaternion).copy(v); else a[k] = v; }
+    return this;
+  }
+
   /** Rotation totale en radians, bascule et vrille ajoutées. */
   get total() { return this.phiDone + Math.abs(this.phi) + Math.abs(this.psi); }
   /** Angle des skis par rapport à la trajectoire, jamais ramené à ±180°. */
@@ -118,7 +127,7 @@ export class AirRotation {
   reset() {
     this.q.identity(); this.offset.set(0, 0, 0); this.axis = 'aucun'; this.dir.set(0, 1, 0); this.tilt = 0;
     this.phi = this.phiRate = this.phiDone = this.psi = this.psiRate = this.inverted = this.group = this.aid = this.aided = this.aidFlip = this.want = 0;
-    this.under = this.flipping = false; this.boost = 1;
+    this.under = this.flipping = false; this.boost = this.quick = 1;
     this.snap = false; this.seek = this.home = null; this.yawRate = this.first = 0;
     this.spinL = this.flipL = this.shift = this.trim = this.wide = 0;
     this.primed = this.loose = false;
@@ -127,15 +136,16 @@ export class AirRotation {
   /**
    * @param tricks faux sur une simple bosse : tourner ne doit pas y lancer de vrille
    * @param fresh W vient d'être pressé, juste avant le lip : il compte avec A ou D
+   * @param freshBack S vient d'être pressé : c'était pour le backflip, pas pour freiner
    * @param big vrai saut : une touche A ou D gardée depuis le sol finit par compter
    */
-  start(ground: Quaternion, vel: Vector3, keys: AirKeys, boost: number, tricks: boolean, big: boolean, fresh = false) {
+  start(ground: Quaternion, vel: Vector3, keys: AirKeys, boost: number, tricks: boolean, big: boolean, fresh = false, freshBack = false) {
     this.reset();
     this.boost = boost;
     this.tricks = tricks;
     this.big = big;
     this.aid = AID.max;
-    this.heldSpin = keys.spin; this.heldSide = keys.side; this.heldFront = keys.front || keys.up; this.freshFront = fresh; this.heldBack = keys.back;
+    this.heldSpin = keys.spin; this.heldSide = keys.side; this.heldFront = keys.front || keys.up; this.freshFront = fresh; this.heldBack = keys.back && !freshBack;
     this.head = Math.atan2(vel.x, -vel.z);
     this.pitch = Math.atan2(vel.y, Math.hypot(vel.x, vel.z));
     this.follow = 1;
@@ -293,9 +303,9 @@ export class AirRotation {
     const drives = this.axis === 'cork' || this.axis === 'backflip' ? back : this.axis === 'bio' || this.axis === 'frontflip' ? front : side !== 0;
     const left = this.left, twisted = this.tilt < Math.PI / 2;
     // on reste groupé tant qu'une touche pousse ; tout relâché, le corps s'ouvre
-    const tight = grab >= 0 ? grab : (spin || (this.flipping && drives)) && ttl > AIR.open ? 1 : 0;
+    const tight = grab >= 0 ? grab : (spin || (this.flipping && drives)) && ttl > AIR.open / this.quick ? 1 : 0;
     this.group = damp(this.group, tight, tight ? 0.27 : 0.2, DT);
-    const pace = (keys.slow ? 0.5 : 1) * this.boost;
+    const pace = (keys.slow ? 0.5 : 1) * this.boost * this.quick;
 
     // --- 4. bascule : tenue, elle enchaîne. Relâchée, le corps s'ouvre et freine : au joueur de lâcher au bon moment.
     //        En cork, bio ou flatspin, A ou D encore tenu garde l'élan jusqu'au bout du tour lancé.
@@ -305,7 +315,7 @@ export class AirRotation {
       else if (twisted && spin) this.phiRate = damp(this.phiRate, clamp(left * 6.5, -rad(60), full), AIR.ease, DT);
       else {
         // corps ouvert : il freine fort quand il est debout, face à la neige, et file encore quand il a la tête en bas
-        this.phiRate *= Math.exp(-AIR.openDrag * (1 + AIR.openSpot * Math.cos(this.phi)) * DT);
+        this.phiRate *= Math.exp(-AIR.openDrag * this.quick * (1 + AIR.openSpot * Math.cos(this.phi)) * DT);
         if (twisted) this.phiRate = Math.min(this.phiRate, Math.max(0, left * 6.5));
       }
       this.phi += this.phiRate * DT;
@@ -322,8 +332,8 @@ export class AirRotation {
     } else {
       // corps ouvert : la vrille ralentit nettement, puis s'éteint presque
       const v = Math.abs(this.psiRate), sign = Math.sign(this.psiRate), cap = AIR.drift * pace;
-      let n = v > cap ? damp(v, cap, 0.09, DT) : v;
-      if (n > AIR.driftEnd) n = damp(n, AIR.driftEnd, AIR.driftTau, DT);
+      let n = v > cap ? damp(v, cap, 0.09 / this.quick, DT) : v;
+      if (n > AIR.driftEnd) n = damp(n, AIR.driftEnd, AIR.driftTau / this.quick, DT);
       this.psiRate = sign * n;
     }
     this.psi += this.psiRate * DT;
@@ -492,7 +502,7 @@ export class AirRotation {
   private landing(ttl: number) {
     // la même loi que la vraie bascule, sans l'aide déjà donnée, rejouée jusqu'à la neige
     const h = 1 / 60; let a = this.phi - this.aidFlip, w = this.phiRate;
-    for (let t = 0; t < ttl; t += h) { const d = Math.min(h, ttl - t); w *= Math.exp(-AIR.openDrag * (1 + AIR.openSpot * Math.cos(a)) * d); a += w * d; }
+    for (let t = 0; t < ttl; t += h) { const d = Math.min(h, ttl - t); w *= Math.exp(-AIR.openDrag * this.quick * (1 + AIR.openSpot * Math.cos(a)) * d); a += w * d; }
     return this.miss + a + this.aidFlip - this.phi;
   }
   /** Sans aide, retomberait-il debout ? */

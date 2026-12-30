@@ -2,6 +2,7 @@ import type { SkierSim, JumpInfo } from '../physics/skier.ts';
 import type { AidLevel } from '../physics/constants.ts';
 import { GRABS } from '../physics/grabs.ts';
 import { armedFamily, figureName, liveFamily } from '../game/figures.ts';
+import type { Act } from '../game/coach.ts';
 import type { Cue, Key, Lesson } from '../game/training.ts';
 import { seconds } from '../game/records.ts';
 
@@ -32,6 +33,8 @@ export class Hud {
     // --- sur la neige : compression et élan
     const { spin, flip } = k.arm, wound = Math.max(Math.abs(spin), Math.abs(flip)), ready = k.grounded && k.fall < 0 && (k.charge > 0 || wound > 0.04);
     this.gauge.classList.toggle('on', ready);
+    // en Assisté, l'élan ne se montre que s'il existe : la rotation se lance en l'air
+    this.gauge.classList.toggle('simple', k.aid.launch && wound <= 0.04);
     if (ready) { this.squat.set(k.charge); this.wind.set(Math.min(1, wound)); this.armed.set(armedFamily(spin, flip) || 'Tout droit'); }
     // --- en l'air
     if (!k.grounded && k.fall < 0 && !k.ride.rail) {
@@ -57,6 +60,34 @@ export class Hud {
   }
   /** La réception n'a pas tenu. */
   fail() { if (this.state === 'ok') { this.mark('rate'); this.sub.set('Chute'); } else if (this.state.startsWith('air')) this.mark(''); }
+}
+
+/** Phrases du guide : la grande, puis la petite. */
+const SAY = (touch: boolean, normal: boolean): Record<Act, [string, string]> => {
+  const pop = touch ? 'POP' : 'ESPACE', dirs = touch ? '→ ou ↓' : 'D ou S', side = touch ? '→' : 'D', tour = touch ? '→ tourne, ↓ backflip' : 'D tourne, S backflip';
+  return {
+    '': ['', ''], droit: ['', ''],
+    pop: [`Tiens ${pop}`, `puis, en l’air, pousse ${dirs}`], 'lache-pop': [`Lâche ${pop} !`, normal ? '' : `puis pousse ${dirs}`],
+    'pop-direction': [`Tiens ${pop} et ${dirs}`, 'la rotation se prépare sur la neige'], direction: [`Pousse aussi ${dirs}`, `sans lâcher ${pop}`],
+    pousse: [`Pousse ${dirs}`, tour], 'pousse-spin': [`Pousse ${side}`, 'plus le temps pour un flip'], tiens: ['Tiens', ''], lache: ['Lâche !', ''],
+    rien: ['Rien d’armé', `pousse ${dirs} avant le bord, ou choisis Assisté dans Options`],
+  };
+};
+/** Guide pendant la descente : quoi presser maintenant, en grand, et le bouton concerné qui s'allume. */
+export class Advice {
+  private was = ''; private words = SAY(false, false); private readonly big: Slot; private readonly small: Slot;
+  private readonly root: HTMLElement; private readonly pop: HTMLElement; private readonly pad: HTMLElement;
+  constructor(root: HTMLElement, pop: HTMLElement, pad: HTMLElement) { this.root = root; this.pop = pop; this.pad = pad; this.big = new Slot(root.querySelector('b')!); this.small = new Slot(root.querySelector('small')!); }
+  setup(touch: boolean, normal: boolean) { this.words = SAY(touch, normal); this.was = '-'; this.show(''); }
+  /** @param thumb où se trouve le pouce gauche, s'il touche l'écran : les flèches se placent dessous */
+  show(act: Act, thumb: { x: number; y: number } | null = null) {
+    const aim = act === 'pousse' || act === 'pousse-spin' || act === 'pop-direction' || act === 'direction', key = `${act} ${aim && thumb ? `${thumb.x} ${thumb.y}` : ''}`;
+    if (key === this.was) return; this.was = key;
+    const [big, small] = this.words[act]; if (big) { this.big.set(big); this.small.set(small); }
+    this.root.className = `${big ? 'on' : ''}${act === 'lache' || act === 'lache-pop' ? ' va' : ''}`;
+    this.pop.classList.toggle('appel', act === 'pop' || act === 'pop-direction'); this.pop.classList.toggle('va', act === 'lache-pop');
+    this.pad.className = aim ? (act === 'pousse-spin' ? 'on cote' : 'on') : ''; if (aim) { this.pad.style.left = thumb ? `${thumb.x}px` : ''; this.pad.style.top = thumb ? `${thumb.y}px` : ''; }
+  }
 }
 
 const LABEL: Record<'clavier' | 'doigt', Record<Key, string>> = { clavier: { pop: 'ESPACE', droite: 'D', arriere: 'S', grab: 'MAJ' }, doigt: { pop: 'POP', droite: '→', arriere: '↓', grab: 'GRAB' } };

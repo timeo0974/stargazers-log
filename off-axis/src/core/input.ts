@@ -84,6 +84,9 @@ export class Input {
     addEventListener('pointercancel', up);
   }
 
+  /** départ du joystick, si le pouce touche l'écran */
+  get thumb() { return this.stick; }
+
   private set(code: string, on: boolean, at: number) {
     if (on) this.down.add(code); else this.down.delete(code);
     this.queue.push({ code, on, at });

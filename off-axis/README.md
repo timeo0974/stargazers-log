@@ -6,9 +6,17 @@ Deux pistes, à choisir dans le menu :
 - **Big Air** : 1,1 km au lever du soleil, trois énormes kickers.
 - **Snowpark** : 700 m en plein jour, rails, tube, box et petits kickers, sur deux lignes côte à côte (facile à droite, difficile à gauche).
 
-**État : figures, checkpoints, cartes, menu, musique et effets en attente d'avis.** L'étape 2 de la refonte (optimisation) n'est pas commencée. Pas encore de score.
+**État : figures simplifiées et guide à l'écran, en attente d'avis.** L'étape 2 de la refonte (optimisation) n'est pas commencée. Pas encore de score.
 
 ## Jouer
+
+**Faire une figure** (réglage de départ, Assisté) :
+
+1. Sur le kicker, tenir POP (Espace). Le lâcher au bord.
+2. En l'air, pousser → (D) pour tourner, ↓ (S) pour un backflip, les deux pour un cork.
+3. Garder la direction jusqu'à « Lâche ! », puis laisser venir la neige.
+
+Un guide affiche chaque geste au bon moment. Après huit figures réussies, il ne dit plus que « Lâche ! ». Il se coupe dans Options.
 
 | | PC (touches lues par position, donc bonnes en QWERTZ) | Téléphone |
 |---|---|---|
@@ -16,7 +24,8 @@ Deux pistes, à choisir dans le menu :
 | Schuss | W | pouce vers le haut |
 | Freiner | S | pouce vers le bas |
 | Pop | Espace : maintenir, puis relâcher juste avant le lip | bouton POP, pareil |
-| **Armer une rotation, sur la neige** : spin | Espace tenu + A / D | POP tenu + pouce, gauche / droite |
+| **Lancer une rotation en l'air (Assisté)** | A / D, S, W, ou deux à la fois | pouce, dans la direction voulue |
+| **Armer une rotation, sur la neige (tous les niveaux)** : spin | Espace tenu + A / D | POP tenu + pouce, gauche / droite |
 | Backflip / frontflip | Espace tenu + S / W réappuyé | POP tenu + pouce vers le bas / le haut |
 | Cork / bio | Espace tenu + A ou D + S / W | POP tenu + diagonale bas / haut |
 | **En l'air** : se grouper, tourner plus vite | tenir la même touche | tenir le pouce |
@@ -35,8 +44,8 @@ Deux pistes, à choisir dans le menu :
 
 Aides, dans Options (ou `?aide=assiste`, `normal`, `realiste`). Elles corrigent plus ou moins, les lois physiques restent les mêmes :
 
-- **Assisté** : une touche pressée en l'air peut encore lancer une rotation.
-- **Normal**, par défaut : la rotation s'arme sur la neige. Touches lâchées, le skieur s'ouvre ou se regroupe un peu pour finir son tour.
+- **Assisté**, par défaut : une direction poussée en l'air lance la rotation. Sur un petit kicker, le skieur tourne plus vite pour avoir le temps d'un tour.
+- **Normal** : la rotation s'arme sur la neige, rien ne se lance en l'air. Touches lâchées, le skieur s'ouvre ou se regroupe un peu pour finir son tour.
 - **Réaliste** : presque pas de correction.
 
 Ajouter `?debug` (ou `#debug` dans l’app Claude) à l’adresse affiche vitesse, rotation, réception, et l'état des deux skis : carre, appui, prise, neige, équilibre et élan armé.
@@ -77,6 +86,12 @@ Rayon de coupe d'environ 17 m. Slalom de 0,5 à 1 s par virage : 15 à 42 % plus
 - Chute : ragdoll de 23 points, qui part de la pose, de la vitesse et de la rotation du choc. On repart à moins de 20 km/h, ou tout de suite avec Espace.
 
 - Une rotation armée part pour tout pop relâché de 0 à 0,35 s avant le bord, sur les deux pistes, aux trois niveaux, à 30, 60 et 144 images par seconde. Un micro-contact ne l'annule pas.
+
+### Guide
+
+- « Lâche ! » n'est pas une minuterie : la fin du saut est rejouée avec les touches lâchées, et le guide ne le dit que si la réception est bonne. Écart avec la vraie réception : moins de 6°.
+- Un joueur simulé qui ne fait que lire le guide, avec 0,15 à 0,45 s de réaction, réussit au moins 9 figures sur 10 sur les deux pistes (spin et backflip).
+- Pousser une direction en l'air tourne toujours, avec ou sans pop, sur tous les kickers.
 
 ### Filet
 
@@ -119,7 +134,7 @@ Rails : accroche seulement par le dessus et à 35 cm de l'axe au plus ; décalé
 - `src/physics/pose.ts` et `body.ts` : la pose du corps, calculée par la physique ; le rendu ne fait que la dessiner. `grabs.ts` : les quatre grabs.
 - `src/physics/ragdoll.ts` : la chute, en points et contraintes, avec limites d'articulations et fixations qui lâchent.
 - `src/physics/constants.ts` : tous les réglages de sensation.
-- `src/game/` : noms des figures, checkpoints, entraînement, records.
+- `src/game/` : noms des figures, guide (`coach.ts`), checkpoints, entraînement, records.
 - `src/audio/` : `music.ts` les morceaux, `effects.ts` les effets lus dans la physique, `sound.ts` les volumes et le démarrage au premier appui.
 - `src/ui/` : `menu.ts` la navigation, `hud.ts` la jauge, le nom des figures et la partition d'entraînement, `map.ts` les deux cartes.
 - `src/camera/chase.ts` : suit la trajectoire, jamais l'orientation du skieur.
@@ -179,7 +194,7 @@ Les outils de capture lisent `dist/` : lancer `npm run build` avant.
 
 - Musique et effets jamais écoutés par leur auteur : seuls les niveaux et le spectre sont vérifiés.
 - Pas de vibrations sur iPhone : le navigateur ne le permet pas.
-- Le petit kicker du Snowpark ne donne que 1,1 à 1,5 s en l'air : pas de backflip complet.
+- En Normal et en Réaliste, le petit kicker du Snowpark (1,1 à 1,5 s en l'air) reste trop court pour un backflip complet.
 
 ### Restes connus de la phase 2
 

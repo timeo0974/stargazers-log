@@ -293,10 +293,11 @@ describe('pièges de commande', () => {
     const g = new Rig(); g.launch(0).wait(0.05).press('KeyS').wait(0.3).press('KeyW').wait(0.1); const slowing = g.sim.rot.axis; g.lift('KeyW').wait(0.3);
     expect(slowing).toBe('frontflip'); expect(g.sim.rot.axis).toBe('backflip'); expect(g.sim.rot.phiRate).toBeGreaterThan(rad(150));
   });
-  it('S gardé depuis le sol ne lance pas de backflip', () => {
+  it('S : un freinage gardé ne lance rien, mais pressé juste avant le bord en Assisté, c’est un backflip', () => {
     const g = new Rig().launch(0, false); // S tenu juste au bord
     expect(g.sim.rot.total).toBe(0);
-    const h = new Rig(); h.until(() => h.toLip() < 0.12).press('KeyS').until((k) => !k.grounded).wait(1.2); expect(h.sim.rot.total).toBe(0);
+    const h = new Rig(); h.until(() => h.toLip() < 0.8).press('KeyS').until((k) => !k.grounded).wait(1.2); expect(h.sim.rot.total).toBe(0);
+    const f = new Rig(); f.until(() => f.toLip() < 0.12).press('KeyS').until((k) => !k.grounded).wait(1.2); expect(f.sim.rot.axis).toBe('backflip'); expect(f.sim.rot.total).toBeGreaterThan(3);
   });
   it('une petite correction avant le lip ne lance pas de spin, un D tenu si', () => {
     for (const over of [0.02, 0.08, 0.14]) {

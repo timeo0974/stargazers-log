@@ -116,7 +116,7 @@ export interface RailInfo {
   end: 'bout' | 'pop' | 'chute' | '';
 }
 
-const _n = new Vector3(), _f = new Vector3(), _r = new Vector3(), _a = new Vector3(), _p = new Vector3(), _w = new Vector3(), _d = new Vector3(), _h = new Vector3();
+const _n = new Vector3(), _f = new Vector3(), _r = new Vector3(), _a = new Vector3(), _p = new Vector3(), _w = new Vector3(), _d = new Vector3(), _h = new Vector3(), _g = new Vector3(), _gf = new Vector3();
 const _m = new Matrix4(), _q = new Quaternion(), _w4 = new Quaternion(), ONE = new Quaternion();
 const STILL = noKeys();
 /** au-dessous de cette vitesse, on ne tombe pas : on pose un pied (m/s) */
@@ -240,7 +240,8 @@ export class SkierSim {
   private readonly takeoff = new Vector3();
   private takeoffSpeed = 0;
   private apexY = 0;
-  private takeoffKicker = -1;
+  /** kicker du dernier envol, ou -1 */
+  takeoffKicker = -1;
 
   /** piste chargée : on en change avec `use` */
   course: Course;
@@ -394,6 +395,8 @@ export class SkierSim {
     if (this.charge <= 0) {
       // l'élan armé tient jusqu'au lip, puis se perd si on ne saute pas
       if (this.pop.timing < 0 || this.pop.timing > POP.reach) { arm.spin = damp(arm.spin, 0, ARM.lose, DT); arm.flip = damp(arm.flip, 0, ARM.lose, DT); }
+      // Assisté : POP vient d'être lâché devant le bord, une direction annonce déjà la figure. Ni virage ni freinage
+      if (this.aid.launch && this.pop.timing >= 0 && this.pop.timing <= POP.reach && (c.air.spin || c.air.back)) return true;
       return Math.abs(arm.spin) > 0.15;
     }
     const charge = this.charge, timing = this.timeToLip();
@@ -644,8 +647,9 @@ export class SkierSim {
     this.fromSwitch = this.switch;
     this.predict();
     const big = this.takeoffKicker >= 0 || this.ttl > AIR.bigAir;
-    this.rot.start(this.q, this.vel, keys, 1 + POP.spin * (this.takeoffKicker >= 0 ? this.pop.strength : 0), big || hop, big, this.upFor > 0 && this.upFor <= AIR.fresh);
+    this.rot.start(this.q, this.vel, keys, 1 + POP.spin * (this.takeoffKicker >= 0 ? this.pop.strength : 0), big || hop, big, this.upFor > 0 && this.upFor <= AIR.fresh, aid.launch && this.takeoffKicker >= 0 && this.backFor <= AIR.freshBack);
     // l'élan armé part avec le pop. Devant un rail, il ne sert qu'à mettre les skis en travers
+    if (aid.launch && this.takeoffKicker >= 0 && !this.aim) this.rot.quick = clamp(AIR.full / Math.max(this.ttl, 0.1), 1, AIR.quick);
     if (!this.aim && (this.takeoffKicker >= 0 || (hop && !aid.launch))) this.rot.release(arm.spin, arm.flip, this.takeoffKicker >= 0 ? lerp(ARM.weak, 1, this.pop.strength) : 0.75 * this.pop.strength, aid);
     arm.spin = arm.flip = 0; this.armBack = false;
     // le déséquilibre du dernier pas part avec lui
@@ -684,6 +688,21 @@ export class SkierSim {
       gap = now;
     }
     this.ttl = 7;
+  }
+
+  private readonly ghost = new AirRotation();
+  /** ce que donnerait la réception prévue par `foresee` : skis de travers, corps penché, rotation totale et bascule (rad) */
+  readonly omen = { off: 0, tilt: 0, total: 0, phi: 0, flip: false };
+  /** En l'air : si les touches restent tenues encore `hold` secondes, puis sont toutes lâchées, comment retombe-t-on ? Le vrai skieur ne change pas. */
+  foresee(keys: AirKeys, hold: number) {
+    const g = this.ghost.copy(this.rot), v = _g.copy(this.vel); let air = this.airTime;
+    for (let left = this.ttl; left > 0; left -= DT, hold -= DT) {
+      const drag = 1 - DRAG.air * v.length() * DT; v.multiplyScalar(drag); v.y -= G * DT; air += DT;
+      g.step(hold > 0 ? keys : STILL, v, air, left, this.assist, this.spot, this.aid);
+    }
+    const n = this.spot.normal, f = _gf.set(0, 0, -1).applyQuaternion(g.q); f.addScaledVector(n, -f.dot(n)).normalize(); v.addScaledVector(n, -v.dot(n)).normalize();
+    const o = this.omen; o.off = Math.acos(clamp(Math.abs(f.dot(v)), 0, 1)); o.tilt = Math.acos(clamp(g.bodyUp.dot(n), -1, 1)); o.total = g.total; o.phi = g.phiDone + Math.abs(g.phi); o.flip = g.phiDone > 0 || g.flipping;
+    return o;
   }
 
   private air(keys: AirKeys) {
@@ -917,7 +936,7 @@ export class SkierSim {
     const back = Math.abs(slip) > Math.PI / 2, off = back ? wrapAngle(slip + Math.PI) : slip;
     // au pas, des skis de travers n'accrochent rien : on se remet droit
     const firm = smooth(2, 7, Math.hypot(speed, impact)), dev = Math.abs(off) * firm;
-    const real = this.airTime > 0.25, clean = lerp(aid.across, LAND.clean, smooth(3.5, 5, impact));
+    const real = this.airTime > 0.25, short = sat((rot.quick - 1) / 0.4), clean = lerp(aid.across, LAND.clean + LAND.short * short, smooth(3.5, 5, impact));
     const crushed = impact > LAND.crush * (aid.launch ? 1.25 : 1);
     const course = Math.atan2(vel.x, -vel.z);
 
@@ -931,7 +950,7 @@ export class SkierSim {
     this.swayOut = 0;
     balance.side *= firm; balance.fore *= firm; balance.sideV *= firm; balance.foreV *= firm;
     let risk = Math.max(balance.risk(aid), sat((impact - 7) / (LAND.crush - 7)) * 0.98 * aid.felt, sat(dev / clean) * 0.5 * aid.felt);
-    const broken = (body && firm > 0.5) || dev > clean || tilt * firm > LAND.lean || crushed;
+    const broken = (body && firm > 0.5) || dev > clean || tilt * firm > LAND.lean + LAND.short * 0.6 * short || crushed;
     if (aid.launch && !broken && risk > 0.92) {
       // Assisté : tant que les angles restent raisonnables, les jambes tiennent
       const k = 0.92 / risk; balance.side *= k; balance.fore *= k; balance.sideV *= k; balance.foreV *= k; risk = 0.92;

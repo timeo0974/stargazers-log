@@ -19,7 +19,8 @@ if (!only || only === 'clavier') {
   await key('KeyS', 'KeyS', 'KeyS', 'Enter'); check('clavier : S et Entrée ouvrent Options', await scr() === 'options');
   await key('ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft'); const vol = await page.evaluate(() => [localStorage['offaxis.musique'], localStorage['offaxis.effets']]);
   check('clavier : flèches de côté, volumes séparés', vol.join() === '70,75', vol.join());
-  await key('ArrowDown', 'ArrowDown', 'ArrowLeft', 'Enter'); check('clavier : aides', (await state(page)).aid === 'assiste', `${await focus(page)}, ${(await state(page)).aid}`);
+  check('aides : Assisté au départ', (await state(page)).aid === 'assiste');
+  await key('ArrowDown', 'ArrowDown', 'ArrowRight', 'Enter'); check('clavier : aides', (await state(page)).aid === 'normal', `${await focus(page)}, ${(await state(page)).aid}`);
   await key('Escape'); check('clavier : Échap revient, au même endroit', await scr() === 'accueil' && /^Options/.test(await focus(page)));
   await key('ArrowUp', 'ArrowUp', 'Space'); check('clavier : Espace ouvre Choix de piste', await scr() === 'pistes', await focus(page));
   await key('ArrowRight', 'Enter'); await page.waitForFunction(() => window.offaxis.state().piste === 'snowpark' && !window.offaxis.state().busy, null, { timeout: 60000 });
@@ -34,7 +35,7 @@ if (!only || only === 'clavier') {
   await key('Escape'); const seen2 = []; for (let i = 0; i < 5; i++) { seen2.push((await focus(page)).split(' ')[0]); await key('ArrowDown'); } check('pause : Reprendre, Checkpoint, Recommencer, Options, Menu', ['Reprendre', 'Checkpoint', 'Recommencer', 'Options', 'Menu'].every((x) => seen2.includes(x) || (x === 'Checkpoint' && seen2.length)), seen2.join());
   await key('KeyR', 'Escape', 'ArrowUp', 'Enter'); await wait(150); s = await son(page); check('clavier : retour au menu', await scr() === 'accueil' && s.theme === 'menu');
   await page.reload(); await page.waitForFunction(() => document.documentElement.dataset.ready === '1'); st = await state(page);
-  check('réglages, piste et checkpoints gardés', st.aid === 'assiste' && st.piste === 'snowpark' && st.open >= 1, `${st.aid} ${st.piste} ${st.open}`);
+  check('réglages, piste et checkpoints gardés', st.aid === 'normal' && st.piste === 'snowpark' && st.open >= 1, `${st.aid} ${st.piste} ${st.open}`);
   await calm(page, 'clavier', errors); await browser.close();
 }
 if (!only || only === 'souris') {
@@ -77,7 +78,7 @@ if (!only || only === 'lecons') {
   for (const l of LESSONS) {
     await page.click('[data-ecran="accueil"] [data-vers="ecole"]'); await page.click(`[data-lecon="${l.id}"]`); await page.waitForFunction(() => window.offaxis.state().school); const held = new Set(); let st = await state(page), hint = new Set();
     for (let i = 0; i < 700 && !st.school.verdict; i++) {
-      const b = st.school.beat; for (const c of l.cues('normal')) { const on = b !== null && b >= c.from && b < c.to; if (on !== held.has(c.key)) { on ? held.add(c.key) : held.delete(c.key); await page.keyboard[on ? 'down' : 'up'](CODE[c.key]); } }
+      const b = st.school.beat; for (const c of l.cues(st.aid)) { const on = b !== null && b >= c.from && b < c.to; if (on !== held.has(c.key)) { on ? held.add(c.key) : held.delete(c.key); await page.keyboard[on ? 'down' : 'up'](CODE[c.key]); } }
       await page.evaluate(() => window.offaxis.advance(1 / 60)); st = await state(page); if (i % 12 === 0) hint.add(await page.locator('#cours .dit').textContent());
     }
     check(`leçon ${l.name}`, !!st.school.verdict?.ok, `${st.school.verdict?.text} [${[...hint].filter(Boolean).join(' > ')}]`);

@@ -7,7 +7,7 @@ import { altitudeAt, distanceLeft, type Course } from './course/course.ts';
 import { deg } from './course/maths.ts';
 import { AID_LEVELS, AIDS, DT, type AidLevel } from './physics/constants.ts';
 import { GRABS } from './physics/grabs.ts';
-import { noControls, SkierSim } from './physics/skier.ts';
+import { SkierSim } from './physics/skier.ts';
 import { Snapshot } from './physics/view.ts';
 import { air, Atmosphere, DAWN, DAY } from './render/atmosphere.ts';
 import { Cascades } from './render/cascades.ts';
@@ -25,7 +25,8 @@ import { Sound } from './audio/sound.ts';
 import { Progress } from './game/checkpoints.ts';
 import { describe, keepFigure, keepTime, parseRecord, seconds } from './game/records.ts';
 import { beat, LESSONS, Session } from './game/training.ts';
-import { Hud, Score } from './ui/hud.ts';
+import { Advice, Hud, Score } from './ui/hud.ts';
+import { Coach, type Act } from './game/coach.ts';
 import { BigMap, MiniMap } from './ui/map.ts';
 import { choices, Menu, onPress } from './ui/menu.ts';
 import viewBigAir from './ui/apercu-bigair.webp';
@@ -50,7 +51,7 @@ sky.set(DAWN);
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) chase.shake = 0;
 
 const sim = new SkierSim(), prev = new Snapshot().snap(sim), curr = new Snapshot().snap(sim), view = new Snapshot().snap(sim);
-const input = new Input($('vue'), $('stick'), $('pop'), $('grab')), idle = noControls();
+const input = new Input($('vue'), $('stick'), $('pop'), $('grab'));
 let skier = new SkierModel(OUTFITS[0]), dressed = OUTFITS[0];
 const tracks = new Tracks(), spray = new Spray(Q.spray), flakes = new Flakes(touch ? 380 : 700);
 let world: World | null = null;
@@ -94,11 +95,15 @@ const learnt = new Set((store.get('lecons') ?? '').split(' ').filter((l) => LESS
 /** checkpoint utilisé : le temps de cette descente ne compte plus pour le record */
 let helped = false;
 /** entraînement en cours, et verdict du dernier essai */
+const coach = new Coach();
+/** figures réussies avec le guide : passé un certain nombre, il ne dit plus que « Lâche ! » */
+let acquired = Number(store.get('acquis')) || 0, act: Act = '';
+const KNOWN = 8;
 let school: Session | null = null, verdict: { ok: boolean; text: string } | null = null;
 
-const sound = new Sound(), hud = new Hud($('figure'), $('jauge')), score = new Score($('cours')), mini = new MiniMap($('mini')), menu = new Menu($('menu'));
+const sound = new Sound(), hud = new Hud($('figure'), $('jauge')), advice = new Advice($('conseil'), $('pop'), $('fleches')), score = new Score($('cours')), mini = new MiniMap($('mini')), menu = new Menu($('menu'));
 const percent = (k: string, d: number) => { const v = Number(store.get(k) ?? d); return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : d; };
-const taste = { musique: percent('musique', 60), effets: percent('effets', 80), vibre: store.get('vibre') !== 'non' };
+const taste = { musique: percent('musique', 60), effets: percent('effets', 80), vibre: store.get('vibre') !== 'non', guide: store.get('guide') !== 'non' };
 const shakes = typeof navigator.vibrate === 'function' && touch;
 const buzz = (p: number | number[]) => { if (shakes && taste.vibre && !manual) navigator.vibrate(p); };
 const keepRecord = () => { const r = records[sim.course.id]; if (!school) r.top = Math.max(r.top, Math.floor(sim.maxSpeed * 3.6)); r.open = journeys[sim.course.id].open; store.set(JSON.stringify(r), `record.${sim.course.id}`); };
@@ -121,7 +126,7 @@ function jumpCut() {
   governor.pause();
   sticky = false; noteUntil = 0; verdict = null;
   $('note').classList.remove('on');
-  hud.reset(); sound.sync(sim);
+  hud.reset(); coach.reset(); act = ''; sound.sync(sim);
 }
 
 /** Recommence depuis le haut, ou refait l'élan du tremplin à l'entraînement. */
@@ -151,6 +156,7 @@ function show(m: Mode) {
     $('hud').classList.toggle('lecon', learning); $('cours').hidden = !learning; $('mini').hidden = $('retour').hidden = learning;
     if (school) { score.setup(school.lesson, sim.aidLevel, touch); score.count(school.tries, school.wins); }
     else { const j = journeys[sim.course.id]; mini.setup(sim.course, j.points, j.open); }
+    advice.setup(touch, !AIDS[sim.aidLevel].launch);
     menu.close(); sound.play(sim.course.id);
   } else if (m === 'pause') { sound.rest(); menu.start('pause'); }
   else { sound.hush(); sound.play('menu'); menu.start('accueil'); }
@@ -160,7 +166,8 @@ function tick(at: number) {
   if (mode !== 'run') return;
   prev.copy(curr);
   const c = input.sample(DT, at);
-  sim.step(mode === 'run' ? c : idle);
+  sim.step(c);
+  act = coach.step(sim, c, DT);
   tracks.step(sim);
   spray.step(sim, DT);
   curr.snap(sim);
@@ -168,12 +175,13 @@ function tick(at: number) {
   if (sim.cuts !== seenCuts) { seenCuts = sim.cuts; prev.copy(curr); view.copy(curr); chase.snap(view); pipeline.cut(); }
   if (sim.falls !== seenFalls) {
     seenFalls = sim.falls; buzz([90, 40, 140]); hud.fail();
-    if (!school) note(touch ? 'POP : se relever tout de suite' : 'Espace : se relever · C : checkpoint · R : départ', 2.6);
+    if (!school) note([taste.guide && coach.why, touch ? 'POP : se relever' : 'Espace : se relever · C : checkpoint · R : départ'].filter(Boolean).join('. '), 3.2);
   }
   if (sim.landings !== seenLandings) {
     seenLandings = sim.landings;
     const j = sim.lastJump!;
     hud.land(j); buzz(Math.min(70, Math.round(j.impact * 7)));
+    if (!school && j.axis !== 'aucun' && j.total > 2.6 && j.outcome !== 'chutée' && acquired < KNOWN) store.set(String(++acquired), 'acquis');
     if (!school && keepFigure(records[sim.course.id], j)) keepRecord();
   }
   if (sim.rails !== seenRails) { seenRails = sim.rails; buzz(18); }
@@ -204,7 +212,7 @@ function draw(dt: number, alpha: number) {
     if (mode === 'run') {
       spray.upload(sim.course.centerX);
       sound.update(sim); hud.update(sim, live);
-      if (school) score.update(beat(sim), verdict); else mini.move(view.pos.x, -view.pos.z);
+      if (school) score.update(beat(sim), verdict); else { mini.move(view.pos.x, -view.pos.z); advice.show(taste.guide && (acquired < KNOWN || act === 'lache' || act === 'rien') ? act : '', input.thumb); }
     }
   }
   skier.root.updateMatrixWorld();
@@ -362,7 +370,7 @@ $('pistes').replaceChildren(...COURSES.map((c) => {
   menu.tap(b, () => { if (busy || chosen === c) return; chosen = c; store.set(c.id, 'piste'); void load(c); });
   return b;
 }));
-$('lecons').replaceChildren(...LESSONS.map((l) => { const b = button(`<b>${l.name}</b><small>${l.goal}</small><em></em>`); b.dataset.lecon = l.id; menu.tap(b, () => void learn(l.id)); return b; }));
+$('lecons').replaceChildren(...LESSONS.map((l) => { const b = button(`<b>${l.name}</b><small></small><em></em>`); b.dataset.lecon = l.id; menu.tap(b, () => void learn(l.id)); return b; }));
 menu.tap($('go'), () => void play());
 menu.tap($('descendre'), () => void play());
 menu.tap($('reprendre'), resume);
@@ -373,8 +381,8 @@ const enter = () => { if (busy || menu.screen !== 'titre') return; sound.wake();
 onPress($('menu').querySelector('[data-ecran="titre"]')!, 'pointerup', enter);
 const bigMap = new BigMap($('carte'), (i) => { sound.shot('choisit'); revive(i); input.forget('Space'); });
 
-const AID_TEXT: Record<AidLevel, string> = { assiste: 'En l’air, une touche suffit pour lancer une rotation. Grosse aide à la réception.', normal: 'La rotation s’arme sur la neige, pendant la compression. Petite aide à la réception.', realiste: 'Même élan que Normal, presque aucune aide à la réception.' };
-const pickAid = choices<AidLevel>($('aides'), AID_LEVELS.map((id) => ({ id, name: AIDS[id].name })), menu, (id) => { setAid(id); store.set(id, 'aides'); fill('options'); });
+const AID_TEXT: Record<AidLevel, string> = { assiste: 'En l’air, une direction suffit pour tourner. Grosse aide à la réception. Le plus simple.', normal: 'La rotation s’arme sur la neige, pendant la compression. Petite aide à la réception.', realiste: 'Même élan que Normal, presque aucune aide à la réception.' };
+const pickAid = choices<AidLevel>($('aides'), AID_LEVELS.map((id) => ({ id, name: AIDS[id].name })), menu, (id) => { setAid(id); store.set(id, 'niveau'); fill('options'); });
 const setImage = (n: number | null) => { governor.force(n); if (n === null) governor.level = Q.start; applyLevel(); };
 const pickImage = choices($('qualite'), [{ id: 'auto', name: 'Auto' }, ...LEVELS.map((l, i) => ({ id: String(i), name: l.name[0].toUpperCase() + l.name.slice(1) }))], menu, (id) => {
   setImage(id === 'auto' ? null : Number(id)); store.set(id === 'auto' ? '' : id, 'graphismes'); fill('options');
@@ -387,14 +395,18 @@ for (const k of ['musique', 'effets'] as const) $(`vol-${k}`).addEventListener('
 });
 menu.tap($('vibre'), () => { taste.vibre = !taste.vibre; store.set(taste.vibre ? 'oui' : 'non', 'vibre'); buzz(40); fill('options'); });
 
+// le remettre en marche le fait reparler depuis le début
+menu.tap($('guide'), () => { taste.guide = !taste.guide; store.set(taste.guide ? 'oui' : 'non', 'guide'); if (taste.guide) store.set(String(acquired = 0), 'acquis'); fill('options'); });
+
 /** Remplit un écran avec l'état du moment. */
 function fill(s: string) {
   if (s === 'pistes') for (const c of COURSES) $(`piste-${c.id}`).querySelector('.record')!.textContent = describe(records[c.id]);
-  if (s === 'ecole') for (const b of document.querySelectorAll<HTMLElement>('#lecons button')) b.querySelector('em')!.textContent = learnt.has(b.dataset.lecon!) ? 'Réussi' : 'À apprendre';
+  if (s === 'ecole') for (const b of document.querySelectorAll<HTMLElement>('#lecons button')) { b.querySelector('small')!.textContent = LESSONS.find((l) => l.id === b.dataset.lecon)!.goal(sim.aidLevel); b.querySelector('em')!.textContent = learnt.has(b.dataset.lecon!) ? 'Réussi' : 'À apprendre'; }
   if (s === 'options') {
     for (const k of ['musique', 'effets'] as const) { const e = $<HTMLInputElement>(`vol-${k}`); e.value = String(taste[k]); e.nextElementSibling!.textContent = taste[k] ? `${taste[k]} %` : 'coupé'; }
     pickAid(sim.aidLevel); $('aides-texte').textContent = AID_TEXT[sim.aidLevel];
     pickImage(governor.forced === null ? 'auto' : String(governor.forced));
+    const g = $('guide'); g.setAttribute('aria-checked', String(taste.guide)); g.textContent = taste.guide ? 'Affiché' : 'Masqué';
     const v = $<HTMLButtonElement>('vibre'); v.disabled = !shakes; v.setAttribute('aria-checked', String(shakes && taste.vibre)); v.textContent = !shakes ? 'Pas disponibles sur cet appareil' : taste.vibre ? 'Activées' : 'Coupées';
   }
   if (s === 'commandes') { pickDevice(device); help(chosen, device === 'doigt'); }
@@ -455,10 +467,14 @@ const lines = (launch: boolean, touch: boolean): Lines => touch
     ['Partie', [['C', 'repartir du dernier checkpoint'], ['R', 'recommencer depuis le haut'], ['Espace, à terre', 'se relever tout de suite'], ['Échap', 'pause']]],
   ];
 function help(c: Course, touch: boolean) {
-  const l = lines(AIDS[sim.aidLevel].launch, touch);
+  const launch = AIDS[sim.aidLevel].launch, l = lines(launch, touch), pop = touch ? 'POP' : 'Espace', dirs = touch ? '→ pour tourner, ↓ pour un backflip, les deux pour un cork' : 'D pour tourner, S pour un backflip, les deux pour un cork';
+  $('gestes').innerHTML = `<b>Faire une figure</b><ol>${(launch
+    ? [`Sur le kicker, tiens ${pop}. Lâche-le au bord.`, `En l’air, pousse ${dirs}.`, 'Garde la direction jusqu’à «\u00a0Lâche\u00a0!\u00a0», puis laisse venir la neige.']
+    : [`Sur le kicker, tiens ${pop} et pousse ${dirs}.`, `Au bord, lâche ${pop}. En l’air, rien ne se lance : tout se prépare avant.`, 'Garde la direction pour tourner vite, lâche-la pour ralentir et te poser.']).map((x) => `<li>${x}</li>`).join('')}</ol>`;
   $('aide').innerHTML = (c.rails.length ? [...l.slice(0, 2), RAIL(touch), ...l.slice(2)] : l).map(([title, keys]) => `<div><dt>${title}</dt><dd>${keys.map(([k, x]) => `<kbd>${k}</kbd><span>${x}</span>`).join('')}</dd></div>`).join('');
 }
-{ const want = params.get('aide') ?? store.get('aides'); setAid(AID_LEVELS.find((l) => l === want) ?? 'normal'); }
+// « Normal » était l'ancien réglage de départ : gardé d'avant, il ne compte plus comme un choix
+{ const old = store.get('aides'), want = params.get('aide') ?? store.get('niveau') ?? (old === 'realiste' ? old : null); setAid(AID_LEVELS.find((l) => l === want) ?? 'assiste'); }
 $('debug').hidden = !debug;
 {
   const want = params.get('qualite') ?? (manual ? null : store.get('graphismes'));
@@ -511,7 +527,7 @@ window.offaxis = {
     // rail en cours : angles en degrés, et écart réel entre la semelle de chaque ski et le tube (m, négatif = dedans)
     rail: sim.ride.rail && { id: sim.ride.rail.id, t: sim.ride.t, turn: deg(sim.ride.turn), sway: deg(sim.ride.sway), time: sim.ride.time, gap: skier.gaps(sim.ride.rail) },
     lastRail: sim.lastRail && { ...sim.lastRail, on: deg(sim.lastRail.on), off: deg(sim.lastRail.off), out: deg(sim.lastRail.out) }, rails: sim.rails, railHits: sim.railHits, aim: sim.aim?.id ?? null,
-    mode, screen: menu.screen, busy, piste: sim.course.id, checkpoint: journeys[sim.course.id].last, open: journeys[sim.course.id].open, helped, school: school && { id: school.lesson.id, tries: school.tries, wins: school.wins, beat: beat(sim), verdict }, figure: $('figure').textContent!.replace(/\s+/g, ' ').trim(), level: governor.level, s: sim.s, x: sim.pos.x, y: sim.pos.y, z: sim.pos.z, kmh: sim.speed * 3.6, grounded: sim.grounded, air: sim.airTime, lean: sim.lean, slip: sim.slip, yaw: sim.yaw,
+    mode, screen: menu.screen, busy, piste: sim.course.id, checkpoint: journeys[sim.course.id].last, open: journeys[sim.course.id].open, helped, act, acquired, school: school && { id: school.lesson.id, tries: school.tries, wins: school.wins, beat: beat(sim), verdict }, figure: $('figure').textContent!.replace(/\s+/g, ' ').trim(), level: governor.level, s: sim.s, x: sim.pos.x, y: sim.pos.y, z: sim.pos.z, kmh: sim.speed * 3.6, grounded: sim.grounded, air: sim.airTime, lean: sim.lean, slip: sim.slip, yaw: sim.yaw,
     load: sim.load, crouch: sim.crouch, tuck: sim.tuck, landings: sim.landings, jump: sim.lastJump, finished: sim.finished, time: sim.time, max: sim.maxSpeed * 3.6, fps,
     // phase 2 : rotation en cours (angles en degrés), pop et réception
     axis: sim.rot.axis, axisTilt: deg(sim.rot.tilt), phi: deg(sim.rot.phiDone + sim.rot.phi), psi: deg(sim.rot.psi), degrees: deg(sim.rot.total), inverted: sim.rot.inverted,

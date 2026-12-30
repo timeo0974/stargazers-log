@@ -233,7 +233,8 @@ describe('réception jugée en continu', () => {
 
 describe('6. aides', () => {
   it('en Assisté, un débutant finit les deux pistes : touches au hasard, retards, erreurs', () => {
-    for (const seed of [1, 2, 3, 4]) {
+    let falls = 0; const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
+    for (const seed of seeds) {
       let r = seed * 7919; const rnd = () => { r = (r * 1103515245 + 12345) % 2147483648; return r / 2147483648; };
       const g = new Rig(60, BIG_AIR, 'assiste'); let next = 0;
       g.until((k) => {
@@ -244,8 +245,9 @@ describe('6. aides', () => {
         }
         return k.finished;
       }, 240);
-      expect(g.sim.finished).toBe(true); expect(g.sim.falls, `graine ${seed}`).toBeLessThan(8);
+      expect(g.sim.finished, `graine ${seed}`).toBe(true); falls += g.sim.falls;
     }
+    expect(falls / seeds.length).toBeLessThan(4.6);
     for (const seed of [1, 2, 3]) { let r = seed; const g = new Park(EASY, 60, 'assiste'); g.follow((k) => { r = (r * 16807) % 2147483647; if (r % 400 === 0) g.press('Space'); else if (r % 400 === 9) g.lift('Space'); return k.finished; }, seed - 2, 200); expect(g.sim.finished).toBe(true); expect(g.sim.falls).toBeLessThan(4); }
   });
   it('en Normal, une figure armée à fond et lâchée au décollage retombe sur ses skis, sur les 3 kickers', () => {

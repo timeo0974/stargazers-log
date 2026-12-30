@@ -209,8 +209,12 @@ export const AIR = {
   regrip: rad(60),
   /** W pressé dans ce délai avant le lip compte pour un bio (s) */
   fresh: 0.3,
+  /** Assisté : S pressé dans ce délai avant le bord est un backflip, plus tôt c'est un freinage (s) */
+  freshBack: 0.4,
   /** Assisté : une touche encore tenue après ce délai pilote la rotation ; lâchée avant, l'élan armé file tout seul (s) */
   commit: 0.3,
+  /** Assisté : sur un saut plus court que ça (s), le skieur tourne plus vite d'autant, jusqu'à ce facteur. Sans ça, un petit kicker ne laisse pas le temps d'un tour */
+  full: 2.1, quick: 1.8,
   spinMemory: rad(90),
   /** part de la trajectoire suivie par l'axe du corps pendant une bascule, puis pendant une vrille */
   followFlip: 0.25,
@@ -253,6 +257,8 @@ export const ARM = {
 export const LAND = {
   perfect: rad(17),
   clean: rad(50),
+  /** Assisté, petit kicker : la vitesse et le choc sont faibles, on accepte des skis de travers d'autant de plus, et un corps un peu plus penché (rad) */
+  short: rad(20),
   /** corps plus penché que ça par rapport à la neige : chute */
   lean: rad(55),
   /** corps plus penché que ça : la réception n'est plus parfaite */
