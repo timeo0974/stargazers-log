@@ -1,5 +1,5 @@
 import type { Course, Kicker, Vec3 } from './course.ts';
-import { noise2, rad, sat, smooth } from './maths.ts';
+import { lerp, noise2, rad, sat, smooth } from './maths.ts';
 import { Profile, slopeFromKeys } from './profile.ts';
 import { Rail } from './rail.ts';
 import { iceAt } from './big-air.ts';
@@ -34,7 +34,7 @@ export const PARK_KICKERS: readonly ParkKicker[] = [
   ramp(RAMPS[3], EASY, 7.5, 0.45, -2.8, 2.2), ramp(RAMPS[3], HARD, 8, 0.6, 3, 1.8),
   // 9. kicker final
   { lip: 602, u: EASY, run: 17, lipDeg: 19, half: 3.8, table: 2.0, knuckle: 11, landing: 30 },
-  { lip: 602, u: HARD, run: 20, lipDeg: 25, half: 3.4, table: 2.8, knuckle: 13, landing: 34 },
+  { lip: 602, u: HARD, run: 20, lipDeg: 24.3, half: 3.4, table: 2.8, knuckle: 13, landing: 34 },
 ];
 /** 2 et 6 : bosses sur toute la largeur. Centre, demi-longueur, hauteur. */
 export const BUMPS = [{ s: 126, half: 12, h: 1.25 }, { s: 398, half: 10.5, h: 0.95 }, { s: 420, half: 10.5, h: 1.05 }] as const;
@@ -44,7 +44,7 @@ const KEYS: ReadonlyArray<readonly [number, number]> = [
   [S_MIN, -1], [5, -1.5], [15, -15], [36, -12], [50, -7], [68, -6], [77, -10.5], [90, -10], [106, -8.6], [146, -8.6], [172, -7.4], [191, -5.8],
   [200, -13.5], [212, -13.5], [228, -9], [242, -7.4], [262, -5.8], [274, -17.5], [288, -17.5], [304, -9.4], [326, -7.6], [343, -6.8], [353, -10.4], [368, -10.4], [384, -8], [434, -8],
   [456, -6.8], [465, -6.7], [476, -12.8], [490, -12.3], [504, -8.4], [518, -6.6], [533, -6.6], [541, -10.2], [556, -10.7], [574, -10.2], [584, -7.2], [608, -5.8],
-  [619, -21.5], [648, -26.5], [666, -12], [690, -6], [FINISH_S + 20, -3], [FINISH_S + 60, 4], [FINISH_S + 100, 13], [S_MAX, 15],
+  [619, -23.5], [648, -28], [666, -12], [690, -6], [FINISH_S + 20, -3], [FINISH_S + 60, 4], [FINISH_S + 100, 13], [S_MAX, 15],
 ];
 const base = new Profile(slopeFromKeys(KEYS), S_MIN, S_MAX, 0.25);
 const origin = base.y(START_S);
@@ -91,6 +91,12 @@ function carved(u: number, s: number) {
     const m = 1 - smooth(edge, edge + flank, v);
     const crumble = 0.34 * m * (1 - m) * 4 * noise2(s * 1.6 + k.lip, u * 2.3) * (1 - soft);
     y = Math.max(y, m * riseOf(i, s) + crumble * sat(riseOf(i, s) / 1.2));
+  }
+  // deux kickers côte à côte : derrière les tables, une seule réception, sans marche entre les deux lignes
+  for (let i = 0; i < PARK_KICKERS.length; i += 2) {
+    const k = PARK_KICKERS[i], w = s - k.lip;
+    if (k.ramp || w <= 1 || w >= k.knuckle + 40 || Math.abs(u) >= EASY) continue;
+    y = lerp(y, lerp(riseOf(i + 1, s), riseOf(i, s), smooth(-2.4, 1.6, u)), smooth(1, k.knuckle * 0.7, w));
   }
   return y;
 }

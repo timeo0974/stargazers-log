@@ -170,6 +170,12 @@ export const POP = {
   reach: 0.8,
   /** petit saut hors kicker (m/s) */
   hop: 3,
+  /** un pop relâché dans ce délai avant le lip lance toujours la rotation armée, même si les skis quittent la face un peu trop tôt (s) */
+  keep: 0.35,
+  /** pendant ce temps après l'envol, retoucher la neige à moins de `soft` m/s n'est qu'un frôlement */
+  graze: 0.25, soft: 4,
+  /** avant le bord, retoucher la face jusqu'à tant de secondes après, à moins de tant de m/s, ne fait rien perdre : on est encore sur le kicker */
+  again: 0.6, firm: 7,
 } as const;
 
 /** Rotations en l'air. Les vitesses sont en rad/s. */
@@ -203,6 +209,8 @@ export const AIR = {
   regrip: rad(60),
   /** W pressé dans ce délai avant le lip compte pour un bio (s) */
   fresh: 0.3,
+  /** Assisté : une touche encore tenue après ce délai pilote la rotation ; lâchée avant, l'élan armé file tout seul (s) */
+  commit: 0.3,
   spinMemory: rad(90),
   /** part de la trajectoire suivie par l'axe du corps pendant une bascule, puis pendant une vrille */
   followFlip: 0.25,
@@ -230,6 +238,8 @@ export const ARM = {
   corkSpin: 19.2, corkFlip: 21.6, bioSpin: 11.6, bioFlip: 23,
   /** compression nécessaire pour armer à fond, et retour quand la touche est lâchée (s) */
   time: 0.55, lose: 0.14,
+  /** W ou S pressé jusqu'à tant de secondes avant Espace compte encore : au-delà, c'était pour le schuss ou le freinage */
+  fresh: 0.35,
   /** part libérée sans pop, puis avec un pop parfait */
   weak: 0.6,
   /** virage encore possible pendant l'armement */
@@ -277,8 +287,8 @@ export const FALL = {
   max: 9,
 } as const;
 
-/** Filet : au-dessus de cette hauteur on passe par-dessus (m). Violence du choc : simple choc en dessous, chute au-dessus (m/s). */
-export const NET = { height: 1.4, crash: 6.2, along: 0.16 } as const;
+/** Filet : au-dessus de cette hauteur on passe par-dessus (m). Violence du choc : simple choc en dessous, chute au-dessus (m/s). `slow` : 15 km/h, jamais de chute en dessous. */
+export const NET = { height: 1.4, crash: 4.84, along: 0.16, slow: 15 / 3.6 } as const;
 
 /** Glisse sur les rails, tubes et boxes. */
 export const RAIL = {

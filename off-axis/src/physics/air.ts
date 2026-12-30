@@ -34,6 +34,8 @@ export const inertia = (group: number, wide = 0) => ({ flip: lerp(INERTIA.flip[0
 
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), TURN = Math.PI * 2;
 const _q = new Quaternion(), _k = new Quaternion(), _t = new Quaternion(), _v = new Vector3(), _f = new Vector3(), _r = new Vector3(), _u = new Vector3(), _b = new Quaternion();
+/** élan armé laissé libre en Assisté : la posture du mode Normal, avec l'aide à la réception d'Assisté */
+const LOOSE: Aid = { ...AIDS.assiste, spot: AIDS.normal.spot, wobble: AIDS.normal.wobble, fit: AIDS.normal.fit };
 const OPPOSITE: Partial<Record<Axis, Axis>> = { backflip: 'frontflip', frontflip: 'backflip' };
 
 /**
@@ -93,6 +95,8 @@ export class AirRotation {
   private home: number | null = null;
   private first = 0;
   private big = false;
+  /** Assisté : une rotation armée vient de partir. Touches lâchées dès l'envol, elle continue librement au lieu de s'éteindre */
+  private primed = false; private loose = false;
   /** élan armé sur la neige : moment cinétique de vrille (signé, + = droite) et de bascule (kg·m²/s). En rotation libre, rien ne le change en l'air */
   spinL = 0; flipL = 0;
   /** sans élan, seules les jambes tournent, le buste part en face : décalage des skis */
@@ -117,6 +121,7 @@ export class AirRotation {
     this.under = this.flipping = false; this.boost = 1;
     this.snap = false; this.seek = this.home = null; this.yawRate = this.first = 0;
     this.spinL = this.flipL = this.shift = this.trim = this.wide = 0;
+    this.primed = this.loose = false;
   }
 
   /**
@@ -170,13 +175,15 @@ export class AirRotation {
     const bio = both && flip > 0, Ls = Math.abs(spin) * (bio ? ARM.bioSpin : both ? ARM.corkSpin : ARM.spin) * force, Lf = Math.abs(flip) * (bio ? ARM.bioFlip : both ? ARM.corkFlip : ARM.flip) * force;
     if (flip) this.begin(flip < 0 ? (both ? 'cork' : 'backflip') : both ? 'bio' : 'frontflip', side, 0, both && !aid.launch ? Math.atan2(Lf, Ls) : undefined);
     else this.axis = 'spin';
+    this.spinL = side * Ls; this.flipL = Lf;
     if (aid.launch) {
+      this.primed = true;
       // en Assisté, l'élan armé démarre la rotation ; les touches et l'aide font la suite
       const I = inertia(0);
       if (flip) { this.phiRate = Lf / I.flip; if (flip < 0) this.heldBack = false; else this.heldFront = false; }
       if (spin) { this.psiRate = side * Math.min(Ls / I.twist, AIR.spinOpen * 1.2); this.heldSpin = 0; }
       this.boost *= 1 + 0.12 * Math.max(Math.abs(spin), Math.abs(flip));
-    } else { this.spinL = side * Ls; this.flipL = Lf; this.heldBack = this.heldBack && !flip; this.heldFront = this.heldFront && !flip; this.heldSpin = 0; }
+    } else { this.heldBack = this.heldBack && !flip; this.heldFront = this.heldFront && !flip; this.heldSpin = 0; }
   }
 
   /** Une touche gardée depuis le rail où elle ne servait plus. */
@@ -245,7 +252,12 @@ export class AirRotation {
    * @param grab corps groupé par un grab en cours, ou -1
    */
   step(keys: AirKeys, vel: Vector3, airTime: number, ttl: number, assist: boolean, spot?: Spot, aid: Aid = AIDS.assiste, grab = -1) {
-    if (!aid.launch) { this.free(keys, vel, airTime, ttl, assist, aid, grab, spot); return; }
+    if (this.primed) {
+      const on = keys.spin !== 0 || keys.side !== 0 || keys.back || (keys.front && !this.heldFront);
+      if (on ? this.loose || airTime > AIR.commit : false) this.primed = this.loose = false;
+      else if (!on) this.loose = true;
+    }
+    if (!aid.launch || this.loose) { this.free(keys, vel, airTime, ttl, assist, this.loose ? LOOSE : aid, grab, spot); return; }
     // --- 1. touches : ce qui était enfoncé au sol ne compte pas tout de suite
     if (keys.spin !== this.heldSpin) this.heldSpin = 0;
     if (keys.side !== this.heldSide) this.heldSide = 0;

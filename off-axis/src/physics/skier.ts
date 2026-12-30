@@ -7,7 +7,7 @@ import { obstaclesOf } from '../course/obstacles.ts';
 import { GROOMED, type Snow } from '../course/surface.ts';
 import { AirRotation, noKeys, type AirKeys, type Axis } from './air.ts';
 import { Balance } from './balance.ts';
-import { Body, HEAD, HIP, SHOULDER } from './body.ts';
+import { Body, HEAD, HIP, SHOULDER, SKIS } from './body.ts';
 import { AIDS, AIR, ARM, BALANCE, CARVE, DRAG, DT, FALL, G, GLIDE, LAND, LEGS, NET, POP, RAIL, REBOUND, SKID, STICK, type AidLevel } from './constants.ts';
 import { GRABS, REACH, type GrabName } from './grabs.ts';
 import { Poser } from './pose.ts';
@@ -208,7 +208,7 @@ export class SkierSim {
   private scrub = 0;
   private fromSwitch = false;
   /** depuis combien de temps W (ou le joystick levé) est tenu */
-  private upFor = 0;
+  private upFor = 0; private backFor = 0;
   /** point de chute prévu */
   private readonly spot = { vel: new Vector3(), normal: new Vector3(0, 1, 0) };
   private look = 0;
@@ -269,7 +269,7 @@ export class SkierSim {
     this.lastJump = null;
     this.landings = this.netHits = this.falls = 0;
     this.switch = this.fromSwitch = false;
-    this.charge = this.ttl = this.slide = this.scrub = this.look = this.upFor = 0;
+    this.charge = this.ttl = this.slide = this.scrub = this.look = this.upFor = this.backFor = 0; this.kept = null;
     this.fall = -1;
     this.pop = noPop();
     this.rot.reset(); this.ride.reset();
@@ -282,6 +282,23 @@ export class SkierSim {
     this.arm.spin = this.arm.flip = this.grab = this.stored = this.light = this.lightFor = this.since = this.due = this.slowDue = this.tip = this.tipRate = this.drift = this.caught = this.rise = this.cuts = this.rebounds = 0;
     this.grabKind = -1; this.landed = 9; this.weight = 1; this.hurry = false; this.armBack = false; this.tumbles.length = 0; this.grabbed = [];
     for (const k of this.skis) { k.edge = k.slip = k.used = 0; k.press = 0.5; }
+    for (let i = 0; i < 40; i++) this.record(0);
+  }
+
+  /**
+   * Repart en pleine descente : `s` et `u` sur la piste, déjà lancé à `v` m/s, droit vers le bas.
+   * Le chrono, la pointe et le nombre de chutes continuent.
+   */
+  place(s: number, u: number, v: number) {
+    const { time, maxSpeed, falls } = this, c = this.course;
+    this.reset();
+    this.running = true; this.time = time; this.maxSpeed = maxSpeed; this.falls = falls;
+    const x = c.centerX(s) + u;
+    this.pos.set(x, c.height(x, -s), -s); c.normalAt(x, -s, this.normal);
+    this.vel.set(0, 0, -1).addScaledVector(this.normal, this.normal.z).setLength(v);
+    this.was.copy(this.pos);
+    this.tip = Math.asin(clamp((this.normal.x * this.vel.x + this.normal.z * this.vel.z) / v, -1, 1));
+    this.stand(this.q); this.poser.reset();
     for (let i = 0; i < 40; i++) this.record(0);
   }
 
@@ -310,7 +327,7 @@ export class SkierSim {
   step(c: Controls) {
     if (!this.running) { this.legs(LEGS.stand); this.stand(this.q); this.record(0); return; }
     this.time += DT;
-    this.upFor = c.air.front || c.air.up ? this.upFor + DT : 0;
+    this.upFor = c.air.front || c.air.up ? this.upFor + DT : 0; this.backFor = c.air.back ? this.backFor + DT : 0;
     const { finish } = this.course;
     if (!this.finished && this.s >= finish) this.finishedAt = this.time;
 
@@ -344,9 +361,9 @@ export class SkierSim {
   getUp() { if (this.fall >= 0) this.hurry = true; }
 
   /** Temps avant le lip du kicker que l'on est en train de monter, ou Infinity. */
-  private timeToLip() {
+  timeToLip() {
     const s = this.s, u = this.pos.x - this.course.centerX(s), v = -this.vel.z;
-    if (v < 3) return Infinity;
+    if (v < 1.5) return Infinity;
     const k = this.course.kickers.find((q) => s > q.lip - q.run - 15 && s < q.lip && Math.abs(u - q.u) < q.half + 3);
     return k ? (k.lip - s) / v : Infinity;
   }
@@ -363,7 +380,7 @@ export class SkierSim {
       this.charge = Math.min(1, this.charge + DT / POP.charge);
       if (this.pop.kind !== 'aucun') this.pop = noPop();
       // une touche gardée depuis le schuss ou le freinage ne compte pas : il faut la presser pendant la compression
-      if (first) { this.armBack = false; this.heldW = c.air.front || c.air.up; this.heldS = c.air.back; }
+      if (first) { this.armBack = false; this.heldW = this.upFor > ARM.fresh; this.heldS = this.backFor > ARM.fresh; }
       if (!c.air.front && !c.air.up) this.heldW = false;
       if (!c.air.back) this.heldS = false;
       const w = c.air.front && !this.heldW, b = c.air.back && !this.heldS, flip = w && b ? c.air.last || -1 : w ? 1 : b ? -1 : 0;
@@ -529,9 +546,10 @@ export class SkierSim {
     const vn = vel.dot(_n);
     const support2 = -vn / DT;
 
-    if (support2 < -STICK && free > floor) {
+    // le centimètre de marge compte : quand un pas tombe pile sur le bord, la neige y est encore à la hauteur des skis, et ils resteraient collés au mur du kicker
+    if (support2 < -STICK && (free > floor || (free > floor - 0.01 && this.course.kickers.some((k) => -this.was.z < k.lip && this.s >= k.lip)))) {
       // le sol se dérobe : décollage sur la tangente exacte, sans rien ajouter
-      pos.y = free;
+      pos.y = Math.max(free, floor);
       this.leave(keys, false);
       return;
     }
@@ -611,7 +629,10 @@ export class SkierSim {
     this.takeoffSpeed = this.vel.length();
     this.apexY = this.pos.y;
     const s = this.s;
-    this.takeoffKicker = this.course.kickers.findIndex((k) => s >= k.lip - 1 && s < k.lip + 2 && Math.abs(this.pos.x - this.course.centerX(s) - k.u) < k.half + 3);
+    // avec un pop ou un élan armé, quitter la face un peu avant le bord compte aussi : rien de ce qui est armé ne se perd
+    const { arm, aid } = this, ready = !hop && (this.charge > 0 || this.pop.strength > 0 || arm.spin !== 0 || arm.flip !== 0), early = ready ? Math.max(1, -this.vel.z * POP.keep) : 1;
+    this.takeoffKicker = this.course.kickers.findIndex((k) => s >= k.lip - early && s < k.lip + 2 && Math.abs(this.pos.x - this.course.centerX(s) - k.u) < k.half + 3);
+    this.kept = ready && this.takeoffKicker >= 0 ? { spin: arm.spin, flip: arm.flip, back: this.armBack, charge: this.charge, pop: this.pop, lip: this.course.kickers[this.takeoffKicker].lip } : null;
     if (this.takeoffKicker >= 0) {
       // encore comprimé au lip : la détente part toute seule, mais faiblement
       if (this.charge > 0) this.pop = { kind: 'trop tard', strength: POP.late * this.charge, charge: this.charge, timing: 0 };
@@ -625,7 +646,6 @@ export class SkierSim {
     const big = this.takeoffKicker >= 0 || this.ttl > AIR.bigAir;
     this.rot.start(this.q, this.vel, keys, 1 + POP.spin * (this.takeoffKicker >= 0 ? this.pop.strength : 0), big || hop, big, this.upFor > 0 && this.upFor <= AIR.fresh);
     // l'élan armé part avec le pop. Devant un rail, il ne sert qu'à mettre les skis en travers
-    const { arm, aid } = this;
     if (!this.aim && (this.takeoffKicker >= 0 || (hop && !aid.launch))) this.rot.release(arm.spin, arm.flip, this.takeoffKicker >= 0 ? lerp(ARM.weak, 1, this.pop.strength) : 0.75 * this.pop.strength, aid);
     arm.spin = arm.flip = 0; this.armBack = false;
     // le déséquilibre du dernier pas part avec lui
@@ -698,9 +718,30 @@ export class SkierSim {
     this.legs(this.ttl < 0.32 ? LEGS.reach : stretch ? 0.02 : lerp(LEGS.air, LEGS.group, rot.group));
     if (this.course.rails.length && this.catchRail(held)) return;
     const snow = this.course.height(pos.x, pos.z);
-    if (pos.y <= snow) this.land(snow);
+    if (pos.y <= snow) { if (!this.kept || !this.graze(snow)) this.land(snow); }
     else if (pos.y < snow + 2 && this.airTime > 0.15 && this.hitsFirst()) this.land(snow, true);
   }
+  /**
+   * Micro-contact juste après l'envol. Avant le bord, les skis reprennent la face avec l'élan et le pop intacts : ils partiront au vrai décollage.
+   * Après le bord, ils effleurent la table et la rotation continue.
+   * @returns faux si le choc est trop fort : c'est alors une vraie réception
+   */
+  private graze(snow: number) {
+    const { pos, vel, kept } = this, n = this.course.normalAt(pos.x, pos.z, _n), into = -vel.dot(n);
+    if (!kept) return false;
+    // tant que le bord est devant, on est encore sur le kicker, même après un petit bond
+    const before = this.s <= kept.lip; if (this.airTime > (before ? POP.again : POP.graze) || into > (before ? POP.firm : POP.soft)) return false;
+    pos.y = snow; vel.addScaledVector(n, into);
+    if (!before) return true;
+    this.grounded = true; this.normal.copy(n); this.airTime = this.ttl = 0; this.load = this.weight = 1; this.grab = 0; this.grabKind = -1; this.aim = null;
+    Object.assign(this.arm, { spin: kept.spin, flip: kept.flip }); this.armBack = kept.back; this.charge = kept.charge; this.pop = kept.pop; this.kept = null;
+    this.yaw = Math.atan2(vel.x, -vel.z);
+    this.stand(_q); this.settle.copy(this.q).multiply(_q.invert());
+    this.tip = Math.asin(clamp((n.x * vel.x + n.z * vel.z) / Math.max(vel.length(), 0.5), -1, 1)); this.tipRate = this.due = this.slowDue = this.leanVel = 0;
+    return true;
+  }
+  /** ce qui était armé au dernier envol : un micro-contact ne le fait pas perdre */
+  private kept: { spin: number; flip: number; back: boolean; charge: number; pop: PopInfo; lip: number } | null = null;
   /** La tête, une épaule ou une hanche arrive-t-elle sur la neige avant les skis ? */
   private hitsFirst() {
     const { body: { j, p }, vel, course: { height } } = this, low = (a: Float64Array, i: number, r: number) => a[i + 1] + vel.y * DT - r < height(a[i] + vel.x * DT, a[i + 2] + vel.z * DT);
@@ -1032,6 +1073,7 @@ export class SkierSim {
     }
     obstaclesOf(course).near(pos.x, pos.z, (o) => { const d = Math.hypot(pos.x - o.x, pos.z - o.z), r = o.r + 0.7; if (d < r) { pos.x += ((pos.x - o.x) / (d || 1)) * (r - d); pos.z += ((pos.z - o.z) / (d || 1)) * (r - d); } });
     pos.y = course.height(pos.x, pos.z); course.normalAt(pos.x, pos.z, this.normal);
+    rag.fetch();
     if (Math.abs(pos.x - x0) > 3) rag.shift(pos.x - x0, pos.y - y0, 0);
   }
 
@@ -1062,21 +1104,33 @@ export class SkierSim {
     }
   }
 
+  /** Jusqu'où le corps et les skis dépassent `pos` vers le côté `side` (m). */
+  private wide(side: number) {
+    const { body: { j, p, q }, was } = this; let far = 0;
+    const slope = this.course.centerX(this.s + 0.5) - this.course.centerX(this.s - 0.5);
+    const see = (x: number, z: number) => { far = Math.max(far, (x - was.x + (z - was.z) * slope) * side); };
+    for (let i = 0; i < 12; i++) see(j[i * 3], j[i * 3 + 2]);
+    see(p[HEAD * 3] + side * 0.14, p[HEAD * 3 + 2]);
+    for (let i = 0; i < 2; i++) { const k = (SKIS + i) * 3, h = (SKIS + i) * 4; for (const end of [-0.88, 0.88]) { _h.set(0, 0, end).applyQuaternion(_q.fromArray(q, h)); see(p[k] + _h.x, p[k + 2] + _h.z); } }
+    return Math.min(far, 1);
+  }
   private nets() {
-    const { centerX, netOffset, height, fence } = this.course, { pos, vel } = this, s = this.s, c = centerX(s), u = pos.x - c, limit = netOffset(s) - 0.5;
+    const { centerX, netOffset, height, fence } = this.course, { pos, vel } = this, s = this.s, c = centerX(s), u = pos.x - c, side = Math.sign(u) || 1;
+    if (Math.abs(u) < netOffset(s) - 1.8) return;
+    // ni une main ni une spatule ne traverse : la place prise vers le filet dépend de la pose et du cap
+    const limit = netOffset(s) - Math.max(0.45, this.wide(side) + 0.04);
     if (Math.abs(u) <= limit) return;
-    const side = Math.sign(u);
     // passé par-dessus, ou déjà dehors : le filet ne retient que ceux qui viennent de la piste
     if (Math.abs(u) > limit + 0.7 && Math.abs(this.was.x - centerX(-this.was.z)) > netOffset(-this.was.z) - 0.4) return;
     if (!this.grounded && pos.y > height(pos.x, pos.z) + NET.height) return;
     // vitesse relative à l'axe local du filet
-    const slope = centerX(s + 0.5) - centerX(s - 0.5), out = (vel.x + vel.z * slope) * side;
+    const slope = centerX(s + 0.5) - centerX(s - 0.5), out = ((vel.x + vel.z * slope) * side) / Math.hypot(1, slope);
     pos.x = c + side * limit;
     if (this.grounded) pos.y = height(pos.x, pos.z);
     if (out <= 0) return;
     if (out > 1.5) this.netHits++;
     // de face ou en long, c'est la violence du choc qui décide. Une corde casse, un filet retient
-    if (out + this.speed * NET.along > NET.crash && this.speed > 4.5) { if (fence === 'corde') pos.x = c + side * (limit + 0.3); this.crash('filet'); return; }
+    if (out + this.speed * NET.along > NET.crash && this.speed > NET.slow) { if (fence === 'corde') pos.x = c + side * (limit + 0.3); this.crash('filet'); return; }
     // frôlé, il renvoie doucement vers la piste ; plus on le tend, plus il freine
     vel.x -= side * (out * 1.3 + 0.5);
     vel.multiplyScalar(1 - clamp(out * 0.05, 0.0005, 0.4));

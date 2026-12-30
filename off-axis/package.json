@@ -13,6 +13,7 @@
     "capture": "node tools/capture.mjs"
   },
   "dependencies": {
+    "@fontsource/knewave": "6.0.0",
     "three": "0.188.0"
   },
   "devDependencies": {

@@ -67,6 +67,9 @@ export class Tracks {
 
   reset() { this.n = this.quads = 0; this.joined = false; this.mesh.geometry.setDrawRange(0, 0); }
 
+  /** Le skieur a été posé ailleurs : la trace ne relie pas les deux endroits. Presque pleine, elle repart de zéro. */
+  lift() { this.joined = false; if (this.n > MAX * 0.75) this.reset(); }
+
   /** Appelé à chaque pas physique. */
   step(k: SkierSim) {
     // à terre, un corps qui rebondit ne creuse rien

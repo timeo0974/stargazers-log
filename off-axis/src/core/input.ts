@@ -21,7 +21,9 @@ export class Input {
   readonly controls: Controls = noControls();
   onRestart = () => {};
   onPause = () => {};
-  onAny = () => {};
+  onCheckpoint = () => {};
+  /** n'importe quel appui ; la touche, si c'en est une */
+  onAny: (code?: string) => void = () => {};
   private stick: { id: number; x: number; y: number; dx: number; dy: number; h: number; v: number } | null = null;
   private readonly pad: HTMLElement;
   private readonly knob: HTMLElement;
@@ -36,8 +38,9 @@ export class Input {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       this.set(e.code, true, e.timeStamp);
       if (e.code === 'KeyR') this.onRestart();
+      else if (e.code === 'KeyC') this.onCheckpoint();
       else if (e.code === 'Escape') this.onPause();
-      else this.onAny();
+      else this.onAny(e.code);
     });
     addEventListener('keyup', (e) => {
       this.set(e.code, false, e.timeStamp);
@@ -63,7 +66,7 @@ export class Input {
     });
     // bouton POP : le même geste que la barre d'espace
     let thumb = -1;
-    pop.addEventListener('pointerdown', (e) => { e.preventDefault(); thumb = e.pointerId; pop.classList.add('on'); this.onAny(); this.set('Space', true, e.timeStamp); });
+    pop.addEventListener('pointerdown', (e) => { e.preventDefault(); thumb = e.pointerId; pop.classList.add('on'); this.onAny('Space'); this.set('Space', true, e.timeStamp); });
     // bouton GRAB : la direction du joystick au moment de l'appui choisit lequel
     let other = -1, code = '';
     grab?.addEventListener('pointerdown', (e) => {

@@ -6,7 +6,9 @@ let bad = 0;
 const check = (label, ok, info = '') => { console.log(`${ok ? 'ok    ' : 'ÉCHEC '} ${label} ${info}`); if (!ok) bad++; };
 if (only !== 'doigt') {
   const { browser, page, errors } = await open(srv.url, { width: 320, height: 180, query: 'debug&ombres=1024&qualite=0' });
-  check('menu affiché', (await state(page)).mode === 'menu');
+  check('écran titre affiché', (await state(page)).screen === 'titre');
+  await page.click('#entrer');
+  check('menu affiché', (await state(page)).screen === 'accueil');
   await page.click('#go');
   // temps que la boucle doit avoir simulé : la durée de chaque image, plafonnée à 0,1 s (en dessous de 10 i/s, le jeu ralentit)
   await page.evaluate(() => {
@@ -76,7 +78,7 @@ if (only !== 'clavier') {
   await page.tap('#re'); await go(0.1);
   const again = await state(page);
   check('Recommencer', again.mode === 'run' && again.s < 3, `s=${again.s.toFixed(1)}`);
-  await second('#pause'); await page.tap('#go'); await wait(100);
+  await second('#pause'); await page.tap('#reprendre'); await wait(100);
   check('Reprendre', (await state(page)).mode === 'run');
   // en l'air : POP au pouce droit, figures au joystick ; [décalage du pouce gauche, durée, axe attendu]
   const [px, py] = await box('#pop'), tricks = { spin: [55, 0, 0.8], backflip: [0, 55, 1.15], frontflip: [0, -55, 1.1], cork: [40, 40, 1.25], bio: [40, -40, 1.25] };
@@ -111,7 +113,7 @@ if (only !== 'clavier') {
   }
   // Normal, réglé au doigt dans le menu : la rotation s'arme sur la neige, POP tenu, et se libère avec lui
   await second('#pause');
-  for (let i = 0; i < 3 && !/Normal/.test(await page.locator('#aider').textContent()); i++) await page.tap('#aider');
+  await page.tap('[data-ecran="pause"] [data-vers="options"]'); await page.tap('#aides [data-id="normal"]'); await page.tap('[data-ecran="options"] .retour');
   await page.tap('#re'); await go(0.1);
   for (const [axis, dx, dy, hold, turn] of [['spin', 55, 0, 0.05, 900], ['backflip', 0, 55, 0.05, 360], ['aucun', 55, 0, 0, 0]]) {
     let st = await state(page); if (st.s > 5) { await second('#pause'); await page.tap('#re'); await go(0.1); st = await state(page); }

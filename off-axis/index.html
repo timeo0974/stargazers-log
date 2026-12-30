@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>OFF AXIS</title>
-<meta name="claude:search" content="OFF AXIS, jeu de ski freestyle 3D dans le navigateur, sur PC et téléphone. Deux pistes au choix : Big Air, une descente au lever du soleil avec trois énormes kickers, et Snowpark, un parcours en plein jour avec rails, tubes, box et petits kickers sur deux lignes, facile et difficile. On se comprime, on saute au bord du kicker, puis on tourne : spin, cork, bio, flatspin, backflip, frontflip, réception en avant ou en switch. Sur les rails, slide skis en travers, équilibre et sorties en rotation. Neige en relief, reflets, fumée et rayons de soleil, avec un réglage de la qualité graphique.">
+<meta name="claude:search" content="OFF AXIS, jeu de ski freestyle 3D dans le navigateur, sur PC et téléphone. Deux pistes au choix : Big Air, une descente au lever du soleil avec trois énormes kickers, et Snowpark, un parcours en plein jour avec rails, tubes, box et petits kickers sur deux lignes, facile et difficile. On se comprime, on saute au bord du kicker, puis on tourne : spin, cork, bio, flatspin, backflip, frontflip, réception en avant ou en switch. Sur les rails, slide skis en travers, équilibre et sorties en rotation. Checkpoints, mini-carte, entraînement avec les touches affichées au bon moment pour le 360, le backflip, le cork et le grab, musique originale et effets sonores calculés par le code. Neige en relief, reflets, fumée et rayons de soleil, avec un réglage de la qualité graphique.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#5d63a8">
@@ -13,31 +13,90 @@
 <canvas id="vue" aria-label="Piste de ski"></canvas>
 <div id="hud" hidden>
   <div class="coin haut">
-    <b>OFF AXIS</b>
+    <b class="marque">OFF AXIS</b>
     <span><i id="reste">1100</i> m · <i id="alt">2920</i> m alt.</span>
   </div>
+  <div id="mini" aria-hidden="true"><canvas></canvas><i></i></div>
   <div class="coin bas"><b id="vit">0</b><span>km/h</span></div>
+  <div id="figure" aria-hidden="true">
+    <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle class="plein" cx="18" cy="18" r="15"/></svg>
+    <b></b><em></em><small></small>
+  </div>
   <p id="note" aria-live="polite"></p>
+  <div id="cours" hidden>
+    <p><b class="titre"></b> <span class="bilan"></span></p>
+    <div class="lignes"></div>
+    <p class="dit" aria-live="polite"></p>
+  </div>
+  <div id="jauge" aria-hidden="true">
+    <div class="appui"><span>Compression</span><i><u></u></i></div>
+    <div class="elan"><span>Élan</span><i><u></u></i><b></b></div>
+  </div>
 </div>
 <div id="stick" aria-hidden="true"><div></div></div>
-<div id="menu">
-  <h1>OFF AXIS</h1>
-  <p id="sous">Deux pistes : Big Air et Snowpark</p>
-  <div id="pistes" role="radiogroup" aria-label="Choix de la piste">
-    <button id="piste-bigair" type="button" role="radio" aria-checked="true" disabled>BIG AIR</button>
-    <button id="piste-snowpark" type="button" role="radio" aria-checked="false" disabled>SNOWPARK</button>
-  </div>
-  <button id="go" type="button" disabled>Préparation de la piste…</button>
-  <button id="re" type="button" hidden>Recommencer</button>
-  <dl id="aide"></dl>
-  <div id="options">
-    <button id="aider" type="button">Aides : Normal</button>
-    <button id="image" type="button">Graphismes : auto</button>
-  </div>
+<div id="jeu" hidden>
+  <button id="pause" type="button" tabindex="-1" aria-label="Pause">II</button>
+  <button id="retour" type="button" tabindex="-1" aria-label="Repartir du dernier checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4.5c5-3 7 3 12 .3v8.7c-5 2.7-7-3.3-12-.3"/></svg><kbd>C</kbd></button>
+  <button id="pop" type="button" tabindex="-1" aria-label="Pop : maintenir pour se comprimer, relâcher au lip">POP</button>
+  <button id="grab" type="button" tabindex="-1" aria-label="Grab : maintenir en l’air pour attraper le ski">GRAB</button>
 </div>
-<button id="pause" type="button" hidden aria-label="Pause">II</button>
-<button id="pop" type="button" hidden aria-label="Pop : maintenir pour se comprimer, relâcher au lip">POP</button>
-<button id="grab" type="button" hidden aria-label="Grab : maintenir en l’air pour attraper le ski">GRAB</button>
+<div id="menu">
+  <section data-ecran="titre" aria-label="Écran titre">
+    <h1>OFF AXIS</h1>
+    <button id="entrer" type="button" class="invite" disabled>Préparation de la montagne…</button>
+  </section>
+  <section data-ecran="accueil" aria-label="Menu principal" hidden>
+    <h1>OFF AXIS</h1>
+    <nav class="liste">
+      <button id="go" type="button">Jouer <small id="go-piste"></small></button>
+      <button type="button" data-vers="pistes">Choix de piste</button>
+      <button type="button" data-vers="ecole">Entraînement</button>
+      <button type="button" data-vers="options">Options</button>
+      <button type="button" data-vers="commandes">Commandes</button>
+    </nav>
+  </section>
+  <section data-ecran="pistes" aria-label="Choix de piste" hidden>
+    <h2>Choix de piste</h2>
+    <div id="pistes" role="radiogroup" aria-label="Piste"></div>
+    <div class="suite"><button id="descendre" type="button" class="plein">Descendre</button><button type="button" class="retour">Retour</button></div>
+  </section>
+  <section data-ecran="ecole" aria-label="Entraînement" hidden>
+    <h2>Entraînement</h2>
+    <p>Un seul tremplin, des élans toujours pareils. Les touches s’affichent au bon moment, et on recommence tout de suite.</p>
+    <div id="lecons"></div>
+    <div class="suite"><button type="button" class="retour">Retour</button></div>
+  </section>
+  <section data-ecran="options" aria-label="Options" hidden>
+    <h2>Options</h2>
+    <div class="reglages">
+      <label for="vol-musique">Musique</label><div class="glisse"><input id="vol-musique" type="range" min="0" max="100" step="5"><output></output></div>
+      <label for="vol-effets">Effets</label><div class="glisse"><input id="vol-effets" type="range" min="0" max="100" step="5"><output></output></div>
+      <span id="t-qualite">Qualité</span><div id="qualite" class="choix" role="radiogroup" aria-labelledby="t-qualite"></div>
+      <span id="t-aides">Aides</span><div><div id="aides" class="choix" role="radiogroup" aria-labelledby="t-aides"></div><p id="aides-texte"></p></div>
+      <span id="t-vibre">Vibrations</span><div class="choix"><button id="vibre" type="button" role="switch" aria-labelledby="t-vibre"></button></div>
+    </div>
+    <div class="suite"><button type="button" class="retour">Retour</button></div>
+  </section>
+  <section data-ecran="commandes" aria-label="Commandes" hidden>
+    <h2>Commandes</h2>
+    <div id="manette" class="choix" role="radiogroup" aria-label="Appareil"></div>
+    <dl id="aide"></dl>
+    <div class="suite"><button type="button" class="retour">Retour</button></div>
+  </section>
+  <section data-ecran="pause" aria-label="Pause" hidden>
+    <div>
+      <h2>Pause</h2>
+      <nav class="liste">
+        <button id="reprendre" type="button">Reprendre</button>
+        <button id="cp" type="button">Checkpoint <small></small></button>
+        <button id="re" type="button">Recommencer <small></small></button>
+        <button type="button" data-vers="options">Options</button>
+        <button id="quitter" type="button">Menu</button>
+      </nav>
+    </div>
+    <div id="carte" role="group" aria-label="Carte de la piste"></div>
+  </section>
+</div>
 <pre id="debug" hidden></pre>
 <script type="module" src="/src/main.ts"></script>
 </body>

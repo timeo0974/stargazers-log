@@ -41,11 +41,12 @@ if (only !== 'doigt') {
   const { browser, page, errors } = await open(srv.url, { width: 480, height: 270, query: 'manual&ombres=512' });
   const memory = () => page.evaluate(() => { window.offaxis.render(); const m = window.offaxis.renderer.info.memory; return [m.geometries, m.textures]; });
   const pick = async (id) => { await page.click(`#piste-${id}`); await page.waitForFunction((x) => window.offaxis.state().piste === x && !document.getElementById('go').disabled, id, { timeout: 60000 }); };
+  await page.click('[data-ecran="accueil"] [data-vers="pistes"]');
   check('Big Air par défaut', (await state(page)).piste === 'bigair');
   const seen = [];
   for (let i = 0; i < 3; i++) { await pick('snowpark'); seen.push(await memory()); await pick('bigair'); seen.push(await memory()); }
   check('changer de piste ne remplit pas la mémoire', seen[4][0] <= seen[2][0] && seen[5][0] <= seen[3][0] && seen[4][1] <= seen[2][1] && seen[5][1] <= seen[3][1], seen.map((m) => m.join('/')).join('  '));
-  await pick('snowpark'); await page.click('#go'); await page.evaluate(() => window.offaxis.advance(4));
+  await pick('snowpark'); await page.click('#descendre'); await page.evaluate(() => window.offaxis.advance(4));
   check('Snowpark démarre', (await state(page)).s > 10 && (await state(page)).piste === 'snowpark', `s ${(await state(page)).s.toFixed(0)}`);
   await page.reload(); await page.waitForFunction(() => document.documentElement.dataset.ready === '1');
   check('la piste choisie est gardée', (await state(page)).piste === 'snowpark');

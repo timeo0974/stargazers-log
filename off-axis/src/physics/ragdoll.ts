@@ -111,7 +111,7 @@ export class Ragdoll {
 
   /** @param before le corps un pas plus tôt : l'écart entre les deux donne la vitesse de chaque membre */
   start(course: Course, before: Body, now: Body, vel: Vector3) {
-    this.course = course; this.time = this.down = this.turns = this.hit = this.strain = this.torque = 0; this.spin = 6; this.met.clear();
+    this.course = course; this.time = this.down = this.turns = this.hit = this.strain = this.torque = 0; this.spin = 6; this.met.clear(); this.fenced = false; this.past.fill(0);
     this.bound.fill(true); this.held.fill(true); this.wrench.fill(0); this.tug.fill(0); this.crank.fill(0); this.firm = 1 + 2.2 * (1 - smooth(9, 26, vel.length()));
     this.read(now, this.x, null); this.read(before, this.o, null);
     // le corps vient d'être déplacé d'un coup (remis en piste) : ce saut n'est pas une vitesse
@@ -320,6 +320,12 @@ export class Ragdoll {
       if (d2 >= r * r) continue;
       const d = Math.sqrt(d2) || 1e-3, out = (r - d) / d; x[k] += dx * out; x[k + 2] += dz * out; push[i] += r - d; this.met.add(t.kind);
     }
+    if (this.fenced) for (let i = 0; i < N; i++) {
+      // le filet est une paroi : aucun membre, aucun ski ne passe à travers
+      const k = i * 3, d = x[k] - this.mid[i], side = Math.sign(d) || 1, wall = this.wall[i] - RADIUS[i], past = this.past[i];
+      if (past === 9) continue;
+      if (past ? d * past < this.wall[i] + RADIUS[i] : d * side > wall) { x[k] = this.mid[i] + (past ? past * (this.wall[i] + RADIUS[i]) : side * wall); this.met.add('filet'); }
+    }
     for (const r of course.rails) {
       if (-this.pos.z < r.s0 - 3 || -this.pos.z > r.s1 + 3) continue;
       for (let i = 0; i < N; i++) {
@@ -338,6 +344,27 @@ export class Ragdoll {
     }
   }
   private readonly floor = new Float64Array(N);
+  /** filet tout proche : axe de la piste et distance du filet au droit de chaque point. `past` : 0 = côté piste, ±1 = passé par-dessus, 9 = au-dessus du filet, en l'air */
+  private fenced = false;
+  private readonly mid = new Float64Array(N); private readonly wall = new Float64Array(N); private readonly past = new Int8Array(N);
+  /** tient au corps : tout sauf un ski ou un bâton perdu */
+  private worn(i: number) { return i <= HEAD || (i < POLE ? this.bound[Math.floor((i - SKI) / 3)] : this.held[(i - POLE) >> 1]); }
+  private net(c: number, limit: number) {
+    const { course, x, past } = this, s = -this.pos.z;
+    this.fenced = course.fence === 'filet' && s > 9 && s < course.sMax - 90;
+    if (!this.fenced) return;
+    let low = Infinity;
+    for (let i = 0; i < N; i++) {
+      const q = -x[i * 3 + 2]; this.mid[i] = course.centerX(q); this.wall[i] = course.netOffset(q) - 0.01;
+      const up = x[i * 3 + 1] - this.floor[i] - RADIUS[i];
+      if (this.worn(i)) low = Math.min(low, up);
+      else past[i] = up > NET.height ? 9 : past[i] === 9 ? this.sideOf(i) : past[i];
+    }
+    // le corps ne sort que s'il vole tout entier au-dessus
+    const body = low > NET.height ? 9 : past[HIP] === 9 ? (Math.abs(this.pos.x - c) > limit ? Math.sign(this.pos.x - c) : 0) : past[HIP];
+    for (let i = 0; i < N; i++) if (this.worn(i)) past[i] = body;
+  }
+  private sideOf(i: number) { const d = this.x[i * 3] - this.mid[i]; return Math.abs(d) > this.wall[i] ? Math.sign(d) : 0; }
 
   step() {
     const { x, o, course } = this;
@@ -357,6 +384,7 @@ export class Ragdoll {
         const k = i * 3 + a, v = x[k] - o[k]; o[k] = x[k]; x[k] += v * (1 - 0.12 * H) - (a === 1 ? G * H * H : 0);
       }
       for (let i = 0; i < N; i++) this.floor[i] = course.height(x[i * 3], x[i * 3 + 2]);
+      this.net(c, limit);
       this.pull.fill(0); this.wrench.fill(0);
       for (let it = 0; it < ITER; it++) { this.joints(); this.contacts(snow.sink, normal); }
       if (this.time > 0.2) this.reflex();
@@ -369,7 +397,7 @@ export class Ragdoll {
       }
       for (let i = 0; i < 2; i++) if (this.held[i] && this.push[HAND + i] / H > 3.4) this.held[i] = false;
       this.calm(CALM);
-      this.rub(mu, plow, normal, limit, c);
+      this.rub(mu, plow, normal);
     }
     this.gather();
     // rien, dans une chute, ne rend plus d'énergie que la gravité n'en donne
@@ -393,8 +421,8 @@ export class Ragdoll {
   }
 
   /** Frottements : la neige retient ce qui la touche, les skis glissent dans leur axe et accrochent en travers. */
-  private rub(mu: number, plow: number, n: Vector3, limit: number, c: number) {
-    const { x, o, push } = this, keep = Math.exp(-plow * H), net = this.course.fence === 'filet';
+  private rub(mu: number, plow: number, n: Vector3) {
+    const { x, o, push } = this, keep = Math.exp(-plow * H);
     for (let i = 0; i < N; i++) {
       const k = i * 3; let dx = x[k] - o[k], dy = x[k + 1] - o[k + 1], dz = x[k + 2] - o[k + 2];
       if (push[i] > 0) {
@@ -407,16 +435,23 @@ export class Ragdoll {
         } else { const f = Math.max(0, 1 - (mu * push[i]) / l) * keep; tx *= f; ty *= f; tz *= f; }
         dx = tx + n.x * dn; dy = ty + n.y * dn; dz = tz + n.z * dn;
       }
-      // filet : il se tend, retient, puis rend très peu
-      const s = -x[k + 2], over = net && s > 9 && s < this.course.sMax - 90 ? Math.abs(x[k] - c) - limit : -1;
-      if (over > 0 && over < 2.5 && x[k + 1] < this.floor[i] + NET.height) {
-        const side = Math.sign(x[k] - c), out = dx * side, soft = Math.exp(-14 * H);
-        dx = side * (out > 0 ? out * soft : out) - side * over * 60 * H * H; dy *= Math.exp(-3 * H); dz *= Math.exp(-3.5 * H); this.met.add('filet');
+      // filet : il se tend juste avant, retient, puis rend très peu
+      if (this.fenced && !this.past[i]) {
+        const d = x[k] - this.mid[i], side = Math.sign(d) || 1, near = d * side - this.wall[i] + RADIUS[i] + 0.3;
+        if (near > 0) { const out = dx * side; if (out > 0) dx *= Math.exp(-14 * H); if (near > 0.28) { dy *= Math.exp(-3 * H); dz *= Math.exp(-3.5 * H); } }
       }
       o[k] = x[k] - dx; o[k + 1] = x[k + 1] - dy; o[k + 2] = x[k + 2] - dz;
     }
   }
 
+  /** Un ski ou un bâton passé par-dessus le filet revient de ce côté-ci avant d'être remis. */
+  fetch() {
+    const { x, o, past } = this;
+    for (const [a, n] of [[SKI, 3], [SKI + 3, 3], [POLE, 2], [POLE + 2, 2]]) {
+      let d = 0; for (let i = a; i < a + n; i++) if (this.past[i] && !past[HIP]) { const u = x[i * 3] - this.mid[i], over = Math.abs(u) - this.wall[i] + 0.3; if (over > Math.abs(d)) d = -Math.sign(u) * over; }
+      if (d) for (let i = a; i < a + n; i++) { x[i * 3] += d; o[i * 3] += d; }
+    }
+  }
   /** Se relève : chaque point rejoint la pose debout, les longueurs restent justes. `k` = 0 … 1, avancement. */
   lead(target: Body, k: number) {
     const { x, o, aim } = this;
