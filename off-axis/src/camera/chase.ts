@@ -78,7 +78,7 @@ export class ChaseCamera {
 
     // --- champ de vision et recul
     this.fov = damp(this.fov, this.baseFov(speed) + 3 * a, 0.35, dt);
-    this.dist = damp(this.dist, this.distanceFor(lerp(...this.course.view.size, a), this.fov), 0.18, dt);
+    this.dist = damp(this.dist, this.distanceFor(lerp(this.course.view.size[0], this.course.view.size[1], a), this.fov), 0.18, dt);
 
     // --- choc de réception : un ressort vertical bref et borné
     if (landings !== this.seen) {
@@ -96,7 +96,7 @@ export class ChaseCamera {
     this.side = damp(this.side, -Math.sin(v.lean) * 0.55 + aside, 0.22, dt);
     this.roll = damp(this.roll, -v.lean * 0.055, 0.2, dt);
 
-    const back = Math.cos(this.pitch) * this.dist, low = lerp(...this.course.view.low, a) + 0.25 * this.rail;
+    const back = Math.cos(this.pitch) * this.dist, low = lerp(this.course.view.low[0], this.course.view.low[1], a) + 0.25 * this.rail;
     const c = this.cam.position;
     c.set(
       v.pos.x - sinD * back + cosD * this.side,
@@ -105,7 +105,8 @@ export class ChaseCamera {
     );
     // jamais sous la neige, ni collée au dos d'une bosse entre elle et le skieur
     let need = 0;
-    for (const f of [0, 0.35, 0.7]) {
+    for (let i = 0; i < 3; i++) {
+      const f = i * 0.35;
       const x = lerp(c.x, v.pos.x, f), z = lerp(c.z, v.pos.z, f), y = lerp(c.y, v.pos.y + 1, f);
       need = Math.max(need, (this.course.height(x, z) + lerp(0.95, 0.35, f) - y) / (1 - f));
     }

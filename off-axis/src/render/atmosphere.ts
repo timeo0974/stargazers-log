@@ -68,7 +68,7 @@ export const air = {
   uCasc: { value: null as Texture | null }, uCascMat: { value: [new Matrix4(), new Matrix4(), new Matrix4()] }, uCascTexel: { value: new Vector3(1, 1, 1) }, uCascN: { value: 0 }, uTaps: { value: 8 },
   // reflets dynamiques, direction et couleur du soleil qui éclaire
   uMirror: { value: null as CubeTexture | null }, uMirrorTop: { value: 7 }, uLight: { value: new Vector3() }, uLightCol: { value: new Color() }, uSkyCol: { value: new Color() },
-  uPom: { value: 0 },
+  uPom: { value: 0 }, uDeep: { value: 1 }, uCascFade: { value: 1 },
   uTime: { value: 0 },
 } satisfies Record<string, IUniform>;
 
@@ -96,7 +96,7 @@ export const CASCADE_FRAG = /* glsl */ `
 uniform highp sampler2DShadow uCasc;
 uniform mat4 uCascMat[3];
 uniform vec3 uCascTexel;
-uniform int uCascN, uTaps;
+uniform int uCascN, uTaps; uniform float uCascFade;
 float cascadeTaps(vec3 c, int k, float soft) {
   // quatre lectures, ou huit en qualité haute. Directions écrites d'avance : ni sinus, ni boucle à longueur variable
   float s = 0., r = soft / (uCascTexel[k] * float(textureSize(uCasc, 0).y)) / sqrt(float(uTaps));
@@ -112,7 +112,8 @@ vec2 cascadeLight(vec3 wpos, vec3 wn) {
     // décalage le long de la normale : l'objet ne s'ombre pas lui-même
     vec3 c = (uCascMat[k] * vec4(wpos + wn * (uCascTexel[k] * 1.6 + .006), 1.)).xyz;
     vec2 e = abs(c.xy * 2. - 1.);
-    float inside = (1. - smoothstep(.8, .97, max(e.x, e.y))) * step(c.z, 1.);
+    // uCascFade : une carte qui arrive ou s'en va pendant un changement de qualité
+    float inside = (1. - smoothstep(.8, .97, max(e.x, e.y))) * step(c.z, 1.) * (k == uCascN - 1 ? uCascFade : 1.);
     if (inside <= 0.) continue;
     lit += left * inside * cascadeTaps(vec3(c.xy, c.z - (uCascTexel[k] * .9 + .004) / 329.), k, k == 0 ? .045 : k == 1 ? .1 : .24);
     left *= 1. - inside;
@@ -159,6 +160,8 @@ vec2 groundUv(float u, float s) { return vec2(sign(u) * (1. - exp(-abs(u) / 52.)
 export interface PatchOptions {
   /** morceaux insérés dans le shader */
   vertPars?: string; vertMain?: string; fragPars?: string;
+  /** à la place de la lecture du sommet : doit écrire `transformed` */
+  begin?: string;
   /** après le calcul de la couleur diffuse */
   color?: string;
   /** après le calcul de la normale (variable `normal`, espace caméra) */
@@ -183,6 +186,7 @@ export function weathered<T extends Material>(m: T, o: PatchOptions = {}): T {
     Object.assign(sh.uniforms, air, o.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${AIR_VERT}\n${o.vertPars ?? ''}`)
+      .replace('#include <begin_vertex>', o.begin ?? '#include <begin_vertex>')
       .replace('#include <fog_vertex>', `${AIR_VERT_MAIN}\n${o.vertMain ?? ''}`);
     let f = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${AIR_FRAG}\n${lit ? `float sunLit = 1.;\n${CASCADE_FRAG}` : ''}\n${shade > 0 ? `#define SHADE_TAPS ${o.taps ?? 6}\n${SHADE_FRAG}` : ''}\n${o.fragPars ?? ''}`)
@@ -198,7 +202,7 @@ export function weathered<T extends Material>(m: T, o: PatchOptions = {}): T {
       ));
     sh.fragmentShader = f;
   };
-  const key = JSON.stringify([o.vertPars, o.vertMain, o.fragPars, o.color, o.normal, o.after, shade, o.taps, o.lit]);
+  const key = JSON.stringify([o.vertPars, o.begin, o.vertMain, o.fragPars, o.color, o.normal, o.after, shade, o.taps, o.lit]);
   m.customProgramCacheKey = () => key;
   return m;
 }

@@ -14,7 +14,7 @@ import { Cascades } from './render/cascades.ts';
 import { Flakes } from './render/flakes.ts';
 import { Mirror, reflects } from './render/mirror.ts';
 import { Pipeline } from './render/pipeline.ts';
-import { Governor, LEVELS } from './render/quality.ts';
+import { Governor, LEVELS, Shift } from './render/quality.ts';
 import { OUTFITS, SkierModel } from './render/skier-model.ts';
 import { Spray } from './render/spray.ts';
 import { Tracks } from './render/tracks.ts';
@@ -25,7 +25,7 @@ import { Sound } from './audio/sound.ts';
 import { Progress } from './game/checkpoints.ts';
 import { describe, keepFigure, keepTime, parseRecord, seconds } from './game/records.ts';
 import { beat, LESSONS, Session } from './game/training.ts';
-import { Advice, Hud, Score } from './ui/hud.ts';
+import { Count, Advice, Hud, Score } from './ui/hud.ts';
 import { Coach, type Act } from './game/coach.ts';
 import { BigMap, MiniMap } from './ui/map.ts';
 import { choices, Menu, onPress } from './ui/menu.ts';
@@ -39,12 +39,14 @@ const debug = params.has('debug') || location.hash === '#debug', manual = params
 const whole = manual && !params.has('vrai');
 const touch = matchMedia('(pointer: coarse)').matches;
 const Q = touch
-  ? { trees: 1700, near: 62, shade: 4096, spray: 420, aniso: 8, start: 1, frame: 1000 / 60, samples: 2, mirror: 64, rock: 2048, clouds: 1024 }
-  : { trees: 3200, near: 120, shade: 8192, spray: 1100, aniso: 16, start: 3, frame: 1000 / 60, samples: 4, mirror: 128, rock: 4096, clouds: 2048 };
+  ? { trees: 1700, cards: 256, shade: 4096, spray: 420, aniso: 8, start: 1, frame: 1000 / 60, samples: 2, mirror: 64, rock: 2048, clouds: 1024 }
+  : { trees: 3200, cards: 512, shade: 8192, spray: 1100, aniso: 16, start: 3, frame: 1000 / 60, samples: 4, mirror: 128, rock: 4096, clouds: 2048 };
 
 const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>('vue'), antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: manual });
 renderer.toneMapping = ACESFilmicToneMapping;
 renderer.info.autoReset = false;
+// demander à chaque shader s'il a bien compilé oblige à l'attendre : réservé aux essais
+renderer.debug.checkShaderErrors = manual || debug;
 
 const scene = new Scene(), sky = new Atmosphere(scene, renderer, Q.clouds), chase = new ChaseCamera();
 sky.set(DAWN);
@@ -56,17 +58,22 @@ let skier = new SkierModel(OUTFITS[0]), dressed = OUTFITS[0];
 const tracks = new Tracks(), spray = new Spray(Q.spray), flakes = new Flakes(touch ? 380 : 700);
 let world: World | null = null;
 const pipeline = new Pipeline(renderer, Q.samples), cascades = new Cascades(), mirror = new Mirror(renderer, Q.mirror);
-for (const o of [sky.sky, sky.sun, sky.hemi]) reflects(o);
-pipeline.follow(skier.root);
+reflects(sky.sky);
+// les lumières comptent dans toutes les passes : sinon chaque matière est réexaminée à chaque changement de passe
+for (const o of [sky.sun, sky.hemi]) o.layers.enableAll();
+pipeline.follow(skier);
 
 /** Qualité d'image : automatique, ou imposée depuis le menu ou par `?qualite=0` à `4`. Les captures se font toujours en ultra. */
 const governor = new Governor(manual ? LEVELS.length - 1 : Q.start, Q.frame);
 let quiet = false;
-function applyLevel() {
+const shift = new Shift(LEVELS[governor.level]);
+/** Pendant la descente, les réglages glissent ; au menu, en pause et dans les essais, ils changent d'un coup. */
+function applyLevel(soft = false) {
   const l = LEVELS[governor.level];
+  shift.go(l, soft);
   renderer.setPixelRatio(Math.min(devicePixelRatio, Number(params.get('ratio')) || l.ratio));
-  air.uPom.value = l.pom; air.uTaps.value = l.taps;
-  cascades.setup(l.shadow, l.cascades);
+  air.uTaps.value = l.taps;
+  cascades.setup(l.shadow);
   resize();
   const auto = document.querySelector('#qualite [data-id="auto"]');
   if (auto) auto.textContent = governor.forced === null ? `Auto (${l.name})` : 'Auto';
@@ -202,6 +209,7 @@ function tick(at: number) {
   }
 }
 
+const dials = { speed: new Count($('vit')), left: new Count($('reste')), high: new Count($('alt')) };
 function draw(dt: number, alpha: number) {
   const live = mode === 'pause' ? 0 : dt;
   view.mix(prev, curr, alpha);
@@ -218,7 +226,7 @@ function draw(dt: number, alpha: number) {
   skier.root.updateMatrixWorld();
   sky.follow(view.pos);
   air.uTime.value += live;
-  world?.park?.update(air.uTime.value);
+  world?.park?.update(air.uTime.value, -chase.cam.position.z);
   pipeline.track(chase.cam, live);
   renderer.info.reset();
   world?.pond?.update(renderer, view.pos, view.vel.length(), live);
@@ -226,12 +234,11 @@ function draw(dt: number, alpha: number) {
   // Le téléphone reste froid, donc rapide au moment de jouer.
   waited = mode === 'menu' ? waited + dt : 0; skipped = !skipped;
   const rest = !manual && (mode === 'pause' ? !stale : waited > 5 && skipped);
+  shift.step(dt);
   if (!quiet && !rest) { paint(); stale = false; }
-  if (!manual && dt > 0 && mode !== 'pause' && waited <= 5 && governor.sample(dt * 1000)) { applyLevel(); if (governor.forced === null) store.set(String(governor.level), 'auto'); }
+  if (!manual && dt > 0 && mode !== 'pause' && waited <= 5 && governor.sample(dt * 1000)) { applyLevel(true); if (governor.forced === null) store.set(String(governor.level), 'auto'); }
 
-  $('vit').textContent = (view.vel.length() * 3.6).toFixed(0);
-  $('reste').textContent = distanceLeft(sim.course, -view.pos.z).toFixed(0);
-  $('alt').textContent = altitudeAt(sim.course, view.pos.y).toFixed(0);
+  dials.speed.set(view.vel.length() * 3.6); dials.left.set(distanceLeft(sim.course, -view.pos.z)); dials.high.set(altitudeAt(sim.course, view.pos.y));
   if (noteUntil > 0 && (noteUntil -= live) <= 0) $('note').classList.remove('on');
   frames++;
   const now = performance.now();
@@ -262,12 +269,12 @@ function draw(dt: number, alpha: number) {
 /** Dessine l'instant présent avec tous les effets. `still` : photo depuis un point de vue libre. */
 function paint(still = false) {
   if (!world) return;
-  const l = LEVELS[governor.level], cam = chase.cam;
-  world.focus(cam, l.trees);
-  if (whole || fresh) mirror.cut();
-  cascades.update(renderer, scene, sky.mood.light, view.pos, cam, whole || fresh);
-  mirror.update(renderer, scene, view.pos, l.mirror);
-  pipeline.render(scene, cam, world.fires, world.fires.update(cam), still);
+  const l = LEVELS[governor.level], cam = chase.cam, now = shift.now;
+  air.uPom.value = now.pom; air.uDeep.value = now.deep; cascades.show(now.cascades);
+  world.focus(cam, view.pos, now);
+  cascades.update(renderer, scene, sky.mood.light, view.pos, cam, world.cast, whole || fresh);
+  mirror.update(renderer, scene, view.pos, l.mirror, whole || fresh);
+  pipeline.render(scene, cam, world.fires, world.fires.update(cam), now, still);
   fresh = false;
 }
 
@@ -289,7 +296,7 @@ function dress(o: (typeof OUTFITS)[number]) {
   skier.dispose();
   skier = new SkierModel(o); dressed = o;
   scene.add(skier.root);
-  pipeline.follow(skier.root);
+  pipeline.follow(skier);
 }
 
 const breath = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -301,7 +308,7 @@ async function raise(course: Course): Promise<void> {
   world?.dispose();
   world = null;
   const aniso = Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy()), shade = Math.min(Number(params.get('ombres')) || Q.shade, renderer.capabilities.maxTextureSize);
-  world = await World.build(renderer, scene, sky, course, { trees: Q.trees, near: Q.near, shade, aniso, rock: Q.rock }, breath);
+  world = await World.build(renderer, scene, sky, course, { trees: Q.trees, cards: Q.cards, shade, aniso, rock: Q.rock }, breath, (fires) => pipeline.prepare(scene, chase.cam, fires, cascades.mat));
   if (again) return raise(course);
   fresh = stale = true;
 }
@@ -383,7 +390,7 @@ const bigMap = new BigMap($('carte'), (i) => { sound.shot('choisit'); revive(i);
 
 const AID_TEXT: Record<AidLevel, string> = { assiste: 'En l’air, une direction suffit pour tourner. Grosse aide à la réception. Le plus simple.', normal: 'La rotation s’arme sur la neige, pendant la compression. Petite aide à la réception.', realiste: 'Même élan que Normal, presque aucune aide à la réception.' };
 const pickAid = choices<AidLevel>($('aides'), AID_LEVELS.map((id) => ({ id, name: AIDS[id].name })), menu, (id) => { setAid(id); store.set(id, 'niveau'); fill('options'); });
-const setImage = (n: number | null) => { governor.force(n); if (n === null) governor.level = Q.start; applyLevel(); };
+const setImage = (n: number | null, soft = false) => { governor.force(n); if (n === null) governor.level = Q.start; applyLevel(soft); };
 const pickImage = choices($('qualite'), [{ id: 'auto', name: 'Auto' }, ...LEVELS.map((l, i) => ({ id: String(i), name: l.name[0].toUpperCase() + l.name.slice(1) }))], menu, (id) => {
   setImage(id === 'auto' ? null : Number(id)); store.set(id === 'auto' ? '' : id, 'graphismes'); fill('options');
 });
@@ -499,7 +506,7 @@ else loop.run();
 /** Crochets de vérification : utilisés par tools/capture.mjs, sans effet sur le jeu. */
 declare global { interface Window { offaxis: unknown } }
 window.offaxis = {
-  sim, chase, input, renderer, scene, get skier() { return skier; }, view, air,
+  levels: LEVELS, sim, chase, input, renderer, scene, get skier() { return skier; }, view, air,
   /** change de piste */
   load: async (id: string) => { chosen = COURSES.find((c) => c.id === id) ?? BIG_AIR; await load(chosen); show('menu'); },
   /** entraînement, checkpoint */
@@ -519,8 +526,10 @@ window.offaxis = {
     for (let i = 0, n = Math.max(1, Math.round(seconds * 60)); i < n; i++) loop.advance(1 / 60);
     quiet = false;
   },
-  /** impose un niveau de qualité (0 à 4), ou null pour l'automatique */
-  quality: (n: number | null) => setImage(n),
+  /** impose un niveau de qualité (0 à 4), ou null pour l'automatique. `soft` : en douceur, comme en pleine descente */
+  quality: (n: number | null, soft = false) => setImage(n, soft), get shift() { return shift; },
+  /** une image du vrai jeu : physique, animation, dessin */
+  frame: (dt: number) => loop.advance(dt),
   /** dessine l'instant présent */
   render: () => loop.advance(0),
   state: () => ({

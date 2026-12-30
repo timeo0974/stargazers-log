@@ -1161,7 +1161,7 @@ export class SkierSim {
     const see = (x: number, z: number) => { far = Math.max(far, (x - was.x + (z - was.z) * slope) * side); };
     for (let i = 0; i < 12; i++) see(j[i * 3], j[i * 3 + 2]);
     see(p[HEAD * 3] + side * 0.14, p[HEAD * 3 + 2]);
-    for (let i = 0; i < 2; i++) { const k = (SKIS + i) * 3, h = (SKIS + i) * 4; for (const end of [-0.88, 0.88]) { _h.set(0, 0, end).applyQuaternion(_q.fromArray(q, h)); see(p[k] + _h.x, p[k + 2] + _h.z); } }
+    for (let i = 0; i < 2; i++) { const k = (SKIS + i) * 3, h = (SKIS + i) * 4; for (let end = -0.88; end < 1; end += 1.76) { _h.set(0, 0, end).applyQuaternion(_q.fromArray(q, h)); see(p[k] + _h.x, p[k + 2] + _h.z); } }
     return Math.min(far, 1);
   }
   private nets() {

@@ -1,12 +1,12 @@
 import {
-  Color, DepthTexture, DoubleSide, FloatType, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget, type Object3D, type PerspectiveCamera, type Texture, type WebGLRenderer,
+  Color, DepthTexture, DoubleSide, FloatType, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget, type Material, type PerspectiveCamera, type Texture, type WebGLRenderer,
 } from 'three';
 import { smooth } from '../course/maths.ts';
 import { air } from './atmosphere.ts';
 import type { Fires } from './fire.ts';
-import type { Level } from './quality.ts';
+import type { Level, Now } from './quality.ts';
+import { MOVER, type SkierModel } from './skier-model.ts';
 
-const MOVER = 6;
 /** durée d'obturation du flou de mouvement : 1/90 s, soit un demi-temps d'image à 45 i/s */
 const SHUTTER = 1 / 90;
 
@@ -14,8 +14,10 @@ const FULL = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position =
 
 /** Vitesse à l'écran de chaque morceau du skieur : sa position maintenant moins sa position à l'image précédente. */
 const MOVE_VERT = /* glsl */ `
-uniform mat4 uWas, uNowVP, uWasVP; varying vec4 vNow, vWas;
-void main() { vNow = uNowVP * modelMatrix * vec4(position, 1.); vWas = uWasVP * uWas * vec4(position, 1.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`;
+#include <skinning_pars_vertex>
+uniform highp sampler2D uBonesWas; uniform mat4 uNowVP, uWasVP; varying vec4 vNow, vWas;
+mat4 boneWas(float i) { int w = textureSize(uBonesWas, 0).x, j = int(i) * 4, x = j % w, y = j / w; return mat4(texelFetch(uBonesWas, ivec2(x, y), 0), texelFetch(uBonesWas, ivec2(x + 1, y), 0), texelFetch(uBonesWas, ivec2(x + 2, y), 0), texelFetch(uBonesWas, ivec2(x + 3, y), 0)); }
+void main() { vec4 p = getBoneMatrix(skinIndex.x) * vec4(position, 1.); vNow = uNowVP * p; vWas = uWasVP * boneWas(skinIndex.x) * vec4(position, 1.); gl_Position = projectionMatrix * viewMatrix * p; }`;
 const MOVE_FRAG = /* glsl */ `
 varying vec4 vNow, vWas; uniform sampler2D uDepth; uniform vec2 uRes; uniform float uK;
 void main() {
@@ -53,12 +55,12 @@ void main() {
 const FINAL = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D uScene, uDepth, uMove, uTile, uSmokeMap, uHazeMap, uRays;
-uniform mat4 uInv, uWasVP; uniform vec2 uRes; uniform float uBlur, uK, uRayPower, uHazeOn, uAspect; uniform vec2 uSunAt;
+uniform mat4 uInv, uWasVP; uniform vec2 uRes; uniform float uBlur, uK, uRayPower, uHazeOn, uVeil, uAspect; uniform vec2 uSunAt;
 vec2 bound(vec2 v, float top) { float l = length(v * vec2(uAspect, 1.)); return l > top ? v * top / l : v; }
 void main() {
   vec2 uv = vUv;
   if (uHazeOn > 0.) {
-    vec2 d = texture2D(uHazeMap, uv).rg;
+    vec2 d = texture2D(uHazeMap, uv).rg * uHazeOn;
     // l'air chaud ne déforme pas ce qui se trouve hors de l'image
     uv = clamp(uv + d, vec2(.001), vec2(.999));
   }
@@ -101,7 +103,7 @@ void main() {
   }
   // quatre lectures décalées : la trame du lancer de rayons disparaît dans la fumée
   vec2 e = .75 / vec2(textureSize(uSmokeMap, 0));
-  vec4 smoke = (texture2D(uSmokeMap, uv + e) + texture2D(uSmokeMap, uv - e) + texture2D(uSmokeMap, uv + vec2(e.x, -e.y)) + texture2D(uSmokeMap, uv + vec2(-e.x, e.y))) * .25;
+  vec4 smoke = (texture2D(uSmokeMap, uv + e) + texture2D(uSmokeMap, uv - e) + texture2D(uSmokeMap, uv + vec2(e.x, -e.y)) + texture2D(uSmokeMap, uv + vec2(-e.x, e.y))) * .25 * uVeil;
   col = col * (1. - smoke.a) + smoke.rgb;
   // les faisceaux s'éteignent en s'éloignant du soleil, sinon ils voilent le skieur
   col += texture2D(uRays, vUv).rgb * uRayPower * exp(-length((vUv - uSunAt) * vec2(uAspect, 1.)) * 3.2);
@@ -132,11 +134,11 @@ export class Pipeline {
   private readonly eye = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly sunAt = new Vector2();
   private readonly nowVP = new Matrix4(); private readonly wasVP = new Matrix4(); private readonly inv = new Matrix4(); private readonly nextVP = new Matrix4();
-  private readonly movers: Array<{ o: Object3D; now: Matrix4; was: Matrix4 }> = [];
+  private model: SkierModel | null = null;
+  private readonly sunView = new Vector3();
   private readonly mMove: ShaderMaterial; private readonly mTile: ShaderMaterial; private readonly mMask: ShaderMaterial; private readonly mRay: ShaderMaterial; private readonly mFinal: ShaderMaterial;
   private readonly renderer: WebGLRenderer;
   private readonly clear = new Color(0, 0, 0);
-  private level!: Level;
   private fresh = true;
   private k = 0;
 
@@ -146,32 +148,41 @@ export class Pipeline {
     this.scene = new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples, depthTexture: depth, minFilter: LinearFilter, magFilter: LinearFilter });
     const mk = (frag: string, uniforms: Record<string, { value: unknown }>) => new ShaderMaterial({ vertexShader: FULL, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, blending: NoBlending });
     const sun = { value: this.sunAt }, aspect = { value: 1 }, res = { value: new Vector2() }, d = { value: depth as Texture }, s = { value: this.scene.texture }, sm = { value: this.smoke.texture };
-    this.mMove = new ShaderMaterial({ vertexShader: MOVE_VERT, fragmentShader: MOVE_FRAG, side: DoubleSide, uniforms: { uWas: { value: new Matrix4() }, uNowVP: { value: this.nowVP }, uWasVP: { value: this.wasVP }, uDepth: d, uRes: { value: new Vector2() }, uK: { value: 0 } }, blending: NoBlending });
+    this.mMove = new ShaderMaterial({ vertexShader: MOVE_VERT, fragmentShader: MOVE_FRAG, side: DoubleSide, uniforms: { uBonesWas: { value: null as Texture | null }, uNowVP: { value: this.nowVP }, uWasVP: { value: this.wasVP }, uDepth: d, uRes: { value: new Vector2() }, uK: { value: 0 } }, blending: NoBlending });
     this.mTile = mk(TILE_FRAG, { uSrc: { value: null }, uStep: { value: new Vector2() }, uAspect: aspect });
     this.mMask = mk(RAYS_MASK, { uScene: s, uDepth: d, uSmokeMap: sm, uSunAt: sun, uAspect: aspect });
     this.mRay = mk(RAYS_BLUR, { uSrc: { value: null }, uSunAt: sun, uReach: { value: 0 } });
     this.mFinal = mk(FINAL, {
       uScene: s, uDepth: d, uMove: { value: this.move.texture }, uTile: { value: this.tileB.texture }, uSmokeMap: sm, uHazeMap: { value: this.haze.texture }, uRays: { value: this.rayB.texture },
-      uInv: { value: this.inv }, uWasVP: { value: this.wasVP }, uRes: res, uBlur: { value: 0 }, uK: this.mMove.uniforms.uK, uRayPower: { value: 0 }, uSunAt: sun, uHazeOn: { value: 0 }, uAspect: aspect,
+      uInv: { value: this.inv }, uWasVP: { value: this.wasVP }, uRes: res, uBlur: { value: 0 }, uK: this.mMove.uniforms.uK, uRayPower: { value: 0 }, uSunAt: sun, uHazeOn: { value: 0 }, uVeil: { value: 0 }, uAspect: aspect,
     });
     this.quad.frustumCulled = false;
     this.stage.add(this.quad);
   }
 
-  /** Tous les morceaux de `root` reçoivent leur propre flou de mouvement. */
-  follow(root: Object3D) {
-    this.movers.length = 0;
-    root.traverse((o) => {
-      if (!(o instanceof Mesh)) return;
-      const m = { o, now: new Matrix4(), was: new Matrix4() };
-      this.movers.push(m);
-      o.layers.enable(MOVER);
-      o.onBeforeRender = (_r, _s, _c, _g, mat) => { if (mat === this.mMove) { this.mMove.uniforms.uWas.value.copy(m.was); this.mMove.uniformsNeedUpdate = true; } };
-    });
+  /** Le skieur reçoit son propre flou de mouvement, morceau par morceau. */
+  follow(model: SkierModel) { this.model = model; this.mMove.uniforms.uBonesWas.value = model.frame.before; }
+
+  /**
+   * Fait compiler tous les shaders d'un coup, sans attendre : la carte graphique s'en occupe pendant que la montagne se construit,
+   * et plus rien ne se compile en pleine descente. @param dark matière d'ombre du décor
+   */
+  prepare(scene: Scene, cam: PerspectiveCamera, fires: Fires, dark: Material) {
+    const { renderer } = this, small = this.quad.geometry, stage = new Scene(), was = renderer.getRenderTarget();
+    // un shader dépend de la cible où il dessine : celle de la scène, puis l'écran pour l'image finale
+    renderer.setRenderTarget(this.scene);
+    renderer.compile(scene, cam); renderer.compile(fires.smoke, cam); renderer.compile(fires.haze, cam);
+    for (const m of [this.mTile, this.mMask, this.mRay]) stage.add(new Mesh(small, m));
+    renderer.compile(stage, this.eye); stage.clear();
+    const shade = new Mesh(small, dark); scene.add(shade); renderer.compile(shade, cam, scene); scene.remove(shade);
+    const ghost = this.model?.ghost;
+    if (ghost) { const own = ghost.material; ghost.material = this.mMove; renderer.compile(ghost, cam, scene); ghost.material = own; }
+    renderer.setRenderTarget(null);
+    stage.add(new Mesh(small, this.mFinal)); renderer.compile(stage, this.eye);
+    renderer.setRenderTarget(was);
   }
 
   resize(level: Level) {
-    this.level = level;
     const v = this.renderer.getDrawingBufferSize(new Vector2()), w = v.x, h = v.y, part = (k: number) => [Math.max(4, Math.round(w * k)), Math.max(4, Math.round(h * k))] as const;
     this.scene.setSize(w, h);
     const half = level.blur > 6 ? part(1) : part(0.5);
@@ -187,12 +198,12 @@ export class Pipeline {
 
   /** À appeler à chaque image, dessinée ou non : mémorise où était chaque morceau à l'image d'avant. */
   track(cam: PerspectiveCamera, dt: number) {
+    this.model?.frame.step(dt > 0, dt > 0 && this.fresh);
     if (dt <= 0) return;
     this.wasVP.copy(this.nextVP);
     this.nextVP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     this.nowVP.copy(this.nextVP);
-    for (const m of this.movers) { m.was.copy(m.now); m.now.copy(m.o.matrixWorld); }
-    if (this.fresh) { this.wasVP.copy(this.nextVP); for (const m of this.movers) m.was.copy(m.now); this.fresh = false; }
+    if (this.fresh) { this.wasVP.copy(this.nextVP); this.fresh = false; }
     this.k = Math.min(1.5, SHUTTER / dt);
   }
 
@@ -204,8 +215,8 @@ export class Pipeline {
   private wipe(t: WebGLRenderTarget) { this.renderer.setRenderTarget(t); this.renderer.setClearColor(this.clear, 0); this.renderer.clear(); }
 
   /** @param still vue libre (photo) : la caméra n'a pas de passé, on ne floute que rien */
-  render(scene: Scene, cam: PerspectiveCamera, fires: Fires, smoky: boolean, still = false) {
-    const { renderer, level } = this, auto = renderer.autoClear, f = this.mFinal.uniforms;
+  render(scene: Scene, cam: PerspectiveCamera, fires: Fires, smoky: boolean, now: Now, still = false) {
+    const { renderer } = this, auto = renderer.autoClear, f = this.mFinal.uniforms;
     renderer.setRenderTarget(this.scene);
     renderer.autoClear = true;
     renderer.render(scene, cam);
@@ -214,25 +225,27 @@ export class Pipeline {
 
     // --- fumée, à définition réduite
     this.wipe(this.smoke);
-    if (smoky && level.smoke > 0) {
+    f.uVeil.value = now.veil;
+    if (smoky && now.veil > 0) {
       const u = fires.shared;
-      u.uDepth.value = this.scene.depthTexture; u.uInv.value = this.inv; u.uRes.value = new Vector2(this.smoke.width, this.smoke.height); u.uSteps.value = level.smoke;
+      u.uDepth.value = this.scene.depthTexture; u.uInv.value.copy(this.inv); u.uRes.value.set(this.smoke.width, this.smoke.height); u.uSteps.value = now.smoke;
       renderer.render(fires.smoke, cam);
     }
     // --- air chaud
-    const hazy = level.haze && fires.hazy;
-    f.uHazeOn.value = hazy ? 1 : 0;
+    const hazy = now.haze > 0 && fires.hazy;
+    f.uHazeOn.value = hazy ? now.haze : 0;
     if (hazy) { this.wipe(this.haze); renderer.render(fires.haze, cam); }
 
     // --- vitesses du skieur, puis leur voisinage
-    f.uBlur.value = still ? 0 : level.blur;
-    if (f.uBlur.value > 0) {
-      this.mMove.uniforms.uK.value = this.k;
+    f.uBlur.value = still || now.smear <= 0 ? 0 : now.blur;
+    const ghost = this.model?.ghost;
+    if (f.uBlur.value > 0 && ghost) {
+      this.mMove.uniforms.uK.value = this.k * now.smear;
       this.wipe(this.move);
-      const was = scene.overrideMaterial, layers = cam.layers.mask;
-      scene.overrideMaterial = this.mMove; cam.layers.set(MOVER);
+      const was = ghost.material, layers = cam.layers.mask;
+      ghost.material = this.mMove; cam.layers.set(MOVER);
       renderer.render(scene, cam);
-      scene.overrideMaterial = was; cam.layers.mask = layers;
+      ghost.material = was; cam.layers.mask = layers;
       const t = this.mTile.uniforms;
       t.uSrc.value = this.move.texture; t.uStep.value.set(1 / 12 / 6 / this.tileA.width * 12, 1 / 12 / 6 / this.tileA.height * 12);
       this.pass(this.mTile, this.tileA);
@@ -242,12 +255,12 @@ export class Pipeline {
 
     // --- rayons du soleil : s'effacent quand il sort de l'image
     let power = 0;
-    if (level.rays) {
-      const p = new Vector3().copy(air.uSun.value).transformDirection(cam.matrixWorldInverse);
+    if (now.rays > 0) {
+      const p = this.sunView.copy(air.uSun.value).transformDirection(cam.matrixWorldInverse);
       if (p.z < -0.05) {
         p.applyMatrix4(cam.projectionMatrix);
         this.sunAt.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
-        power = smooth(1.75, 1.0, Math.max(Math.abs(p.x), Math.abs(p.y)));
+        power = smooth(1.75, 1.0, Math.max(Math.abs(p.x), Math.abs(p.y))) * now.rays;
       }
     }
     f.uRayPower.value = power * 0.34;

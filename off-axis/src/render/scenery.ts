@@ -1,55 +1,38 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DataTexture, DataUtils, DoubleSide, Group, HalfFloatType, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshStandardMaterial, RedFormat, RepeatWrapping, type Object3D, type PerspectiveCamera, type Texture, type WebGLRenderer, type WebGLRenderTarget,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DataTexture, DataUtils, DoubleSide, Group, HalfFloatType, LinearFilter, Matrix4, Mesh, MeshStandardMaterial, RedFormat, RepeatWrapping, type PerspectiveCamera, type Texture, type WebGLRenderer, type WebGLRenderTarget,
 } from 'three';
 import { bake } from './bake.ts';
 import type { Course } from '../course/course.ts';
 import { gradNoise, noise2, smooth } from '../course/maths.ts';
 import { weathered, type PatchOptions } from './atmosphere.ts';
-import { castsNear } from './cascades.ts';
 import { reflects } from './mirror.ts';
-import { castsShade as bakes } from './shade.ts';
+import type { Look, Solids } from './solid.ts';
 import { netTexture } from './textures.ts';
 
-/** projette une ombre de près (cascades) comme de loin (carte précalculée) */
-const castsShade = <T extends Object3D>(o: T) => castsNear(bakes(o));
+const NET_FROM = 9, NET_H = 1.35, BLUE = new Color(0.06, 0.17, 0.62);
 
-const NET_FROM = 9, NET_H = 1.35;
-
-/** Filets de sécurité bleus le long des deux bords, posés sur la même hauteur que la neige. */
-export function buildNets(course: Course, aniso: number) {
-  const { centerX, height, netOffset } = course, NET_TO = course.sMax - 90;
-  const g = new Group(), step = 2, posts: Array<[number, number, number]> = [];
-  const mat = weathered(new MeshStandardMaterial({ map: netTexture(aniso), transparent: true, side: DoubleSide, roughness: 0.9, depthWrite: false, alphaTest: 0.02 }), { shade: 0.3, taps: 2 });
-  for (const side of [-1, 1]) {
-    const len = 100;
-    for (let a = NET_FROM; a < NET_TO; a += len) {
-      const n = Math.round(Math.min(len, NET_TO - a) / step), pos: number[] = [], uv: number[] = [], idx: number[] = [], nor: number[] = [];
-      for (let i = 0; i <= n; i++) {
-        const s = a + i * step, x = centerX(s) + side * netOffset(s), y = height(x, -s);
-        const sag = 0.05 * Math.sin((i % 2) * Math.PI);
-        pos.push(x, y - 0.08, -s, x, y + NET_H - sag, -s);
-        uv.push(s / 2.7, 0, s / 2.7, 1);
-        nor.push(-side * 0.6, 0.8, 0, -side * 0.6, 0.8, 0);
-        if (i < n) { const o = i * 2; idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); }
-        if (i % 2 === 0) posts.push([x, y, -s]);
-      }
-      const b = new BufferGeometry();
-      b.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-      b.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
-      b.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-      b.setIndex(idx);
-      const m = new Mesh(b, mat);
-      m.renderOrder = 2;
-      g.add(m);
-    }
+/** Filets de sécurité bleus le long des deux bords, posés sur la même hauteur que la neige. Les poteaux rejoignent le mobilier. */
+export function buildNets(course: Course, aniso: number, solids: Solids) {
+  const { centerX, height, netOffset } = course, NET_TO = course.sMax - 90, step = 2, posts: Matrix4[] = [];
+  const mat = weathered(new MeshStandardMaterial({ map: netTexture(aniso), transparent: true, side: DoubleSide, forceSinglePass: true, roughness: 0.9, depthWrite: false, alphaTest: 0.02 }), { shade: 0.3, taps: 2 });
+  const n = Math.round((NET_TO - NET_FROM) / step), pos: number[] = [], uv: number[] = [], idx: number[] = [], nor: number[] = [];
+  for (const side of [-1, 1]) for (let i = 0; i <= n; i++) {
+    const s = NET_FROM + i * step, x = centerX(s) + side * netOffset(s), y = height(x, -s), o = pos.length / 3;
+    pos.push(x, y - 0.08, -s, x, y + NET_H, -s);
+    uv.push(s / 2.7, 0, s / 2.7, 1);
+    nor.push(-side * 0.6, 0.8, 0, -side * 0.6, 0.8, 0);
+    if (i < n) idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3);
+    if (i % 2 === 0) posts.push(new Matrix4().makeTranslation(x, y, -s));
   }
-  const poleMat = weathered(new MeshStandardMaterial({ color: new Color(0.06, 0.17, 0.62), roughness: 0.6 }), { shade: 0.3, taps: 1 });
-  const poles = new InstancedMesh(new CylinderGeometry(0.035, 0.035, 1.75, 5).translate(0, 0.75, 0), poleMat, posts.length);
-  const m = new Matrix4();
-  posts.forEach((p, i) => poles.setMatrixAt(i, m.makeTranslation(...p)));
-  poles.computeBoundingSphere();
-  g.add(castsShade(poles));
-  return g;
+  const b = new BufferGeometry();
+  b.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  b.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
+  b.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  b.setIndex(idx);
+  const m = new Mesh(b, mat);
+  m.renderOrder = 2;
+  solids.add(new CylinderGeometry(0.035, 0.035, 1.75, 5, 1, true).translate(0, 0.75, 0), { color: BLUE, rough: 0.6 }, { at: posts });
+  return m;
 }
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, rx = 0, rz = 0) => {
@@ -60,17 +43,10 @@ const box = (w: number, h: number, d: number, x: number, y: number, z: number, r
 };
 
 /** Cabane de départ : plancher, portique et garde-corps en bois, neige sur le toit. */
-export function buildStart({ height }: Course) {
-  const g = new Group(), r = noise2;
-  const wood = [new Color(0.36, 0.2, 0.115), new Color(0.44, 0.26, 0.15), new Color(0.28, 0.155, 0.09)]
-    .map((color) => weathered(new MeshStandardMaterial({ color, roughness: 0.86 }), { shade: 0.3, taps: 2 }));
-  const snow = weathered(new MeshStandardMaterial({ color: new Color(0.86, 0.885, 0.94), roughness: 0.85 }), { shade: 0.3, taps: 2 });
-  const add = (b: BufferGeometry, k: number, cast = true) => {
-    const m = new Mesh(b, k < 0 ? snow : wood[k % 3]);
-    if (cast) castsShade(m);
-    g.add(m);
-    return m;
-  };
+export function buildStart({ height }: Course, solids: Solids) {
+  const r = noise2, wood: Look[] = [new Color(0.36, 0.2, 0.115), new Color(0.44, 0.26, 0.15), new Color(0.28, 0.155, 0.09)].map((color) => ({ color, rough: 0.86 }));
+  const snow: Look = { color: new Color(0.86, 0.885, 0.94), rough: 0.85 };
+  const add = (b: BufferGeometry, k: number, casts = true) => solids.add(b, k < 0 ? snow : wood[k % 3], { casts });
   // plancher : lattes en travers, dont le dessus épouse la fonction de hauteur
   for (let i = 0; i < 38; i++) {
     const s = -7.6 + i * 0.36, y = height(0, -s);
@@ -93,24 +69,16 @@ export function buildStart({ height }: Course) {
   // toit à deux pans chargé de neige
   for (const s of [-1, 1]) {
     for (let i = 0; i < 7; i++) add(box(4.05, 0.07, 0.8, s * 1.83, y0 + 5.02, z0 - 0.5 + i * 0.86, 0, -s * 0.4), i + (s > 0 ? 1 : 0));
-    const m = add(box(4.1, 0.34, 6.1, s * 1.82, y0 + 5.24, z0 + 2.05, 0, -s * 0.4), -1);
-    m.name = 'neige-toit';
+    add(box(4.1, 0.34, 6.1, s * 1.82, y0 + 5.24, z0 + 2.05, 0, -s * 0.4), -1);
   }
-  return g;
 }
 
 /** Arrivée : deux mâts bleus et une banderole unie. */
-export function buildFinish({ id, baseHeight, centerX, finish, halfWidth, height }: Course) {
-  const g = new Group(), s = finish, w = halfWidth(s) - 1, park = id === 'snowpark';
-  const mast = weathered(new MeshStandardMaterial({ color: park ? new Color(0.3, 0.32, 0.36) : new Color(0.06, 0.17, 0.62), roughness: 0.5 }), { shade: 0.3, taps: 1 });
-  const cloth = weathered(new MeshStandardMaterial({ color: park ? new Color(0.78, 0.04, 0.03) : new Color(0.07, 0.2, 0.72), roughness: 0.9, side: DoubleSide }), { shade: 0.3, taps: 1 });
-  for (const k of [-1, 1]) {
-    const x = centerX(s) + k * w, y = height(x, -s);
-    g.add(castsShade(new Mesh(new CylinderGeometry(0.16, 0.22, 9.4, 10).translate(x, y + 4.4, -s), mast)));
-  }
-  const y = baseHeight(s) + 8.1;
-  g.add(castsShade(new Mesh(new BoxGeometry(w * 2, 1.5, 0.08).translate(centerX(s), y, -s), cloth)));
-  return g;
+export function buildFinish({ id, baseHeight, centerX, finish, halfWidth, height }: Course, solids: Solids) {
+  const s = finish, w = halfWidth(s) - 1, park = id === 'snowpark';
+  const mast: Look = { color: park ? new Color(0.3, 0.32, 0.36) : BLUE, rough: 0.5 }, cloth: Look = { color: park ? new Color(0.78, 0.04, 0.03) : new Color(0.07, 0.2, 0.72), rough: 0.9 };
+  for (const k of [-1, 1]) { const x = centerX(s) + k * w; solids.add(new CylinderGeometry(0.16, 0.22, 9.4, 10).translate(x, height(x, -s) + 4.4, -s), mast); }
+  solids.add(new BoxGeometry(w * 2, 1.5, 0.08).translate(centerX(s), baseHeight(s) + 8.1, -s), cloth);
 }
 
 /** Grand jour : la roche perce la neige, en bandes et en couloirs, au pixel près. */
@@ -207,16 +175,29 @@ function mountains(course: Course, renderer: WebGLRenderer | null, detail: numbe
   return m;
 }
 
+/** Mêmes sommets, un sur deux dans chaque sens : quatre fois moins de triangles pour les petites machines. */
+function halved(fine: Mesh<BufferGeometry, MeshStandardMaterial>, RINGS = 92, SECT = 440) {
+  const g = new BufferGeometry(), idx: number[] = [], rings = Array.from({ length: Math.ceil(RINGS / 2) + 1 }, (_, i) => Math.min(RINGS - 1, i * 2)).filter((r, i, l) => i === 0 || r !== l[i - 1]);
+  for (const [k, v] of Object.entries(fine.geometry.attributes)) g.setAttribute(k, v);
+  for (let j = 0; j < SECT; j += 2) for (let i = 0; i < rings.length - 1; i++) { const o = rings[i] * SECT + j, n = rings[i] * SECT + ((j + 2) % SECT), O = rings[i + 1] * SECT + j, N = rings[i + 1] * SECT + ((j + 2) % SECT); idx.push(o, n, O, n, N, O); }
+  g.setIndex([...idx, ...idx]);
+  const m = new Mesh(g, fine.material);
+  m.frustumCulled = false; m.userData = { sectors: SECT / 2, per: (rings.length - 1) * 6 };
+  return m;
+}
+
 export function buildMountains(course: Course, renderer: WebGLRenderer, detail: number) {
-  const g = new Group(), light = reflects(mountains(course, null, 0, 24, 110));
+  const g = new Group(), light = reflects(mountains(course, null, 0, 15, 80));
   light.layers.disable(0);
-  g.add(mountains(course, renderer, detail), light);
+  const fine = mountains(course, renderer, detail);
+  g.add(fine, halved(fine), light);
   return g;
 }
 
-/** Ne dessine que la tranche d'horizon que la caméra regarde. */
-export function aimMountains(g: Group, cam: PerspectiveCamera) {
-  const m = g.children[0] as Mesh, { sectors, per } = m.userData as { sectors: number; per: number }, e = cam.matrixWorld.elements, dx = -e[8], dz = -e[10];
+/** Ne dessine que la tranche d'horizon que la caméra regarde. @param fine pleine finesse, ou un sommet sur deux */
+export function aimMountains(g: Group, cam: PerspectiveCamera, fine: boolean) {
+  g.children[0].visible = fine; g.children[1].visible = !fine;
+  const m = g.children[fine ? 0 : 1] as Mesh, { sectors, per } = m.userData as { sectors: number; per: number }, e = cam.matrixWorld.elements, dx = -e[8], dz = -e[10];
   // la caméra n'est pas au centre du cirque : la marge couvre cet écart pour la crête la plus proche
   const off = Math.hypot(e[12], e[14] + 620), half = Math.atan(Math.tan((cam.fov * Math.PI) / 360) * Math.hypot(1, cam.aspect)) + Math.asin(Math.min(1, off / 860)) + 0.06;
   if (half > Math.PI * 0.95 || Math.hypot(dx, dz) < 0.3) { m.geometry.setDrawRange(0, sectors * per); return; }

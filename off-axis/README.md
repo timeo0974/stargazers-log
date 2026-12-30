@@ -6,7 +6,7 @@ Deux pistes, à choisir dans le menu :
 - **Big Air** : 1,1 km au lever du soleil, trois énormes kickers.
 - **Snowpark** : 700 m en plein jour, rails, tube, box et petits kickers, sur deux lignes côte à côte (facile à droite, difficile à gauche).
 
-**État : point 1 (backflip et filet) en attente d'avis.** L'étape 2 de la refonte (optimisation) n'est pas commencée. Pas encore de score.
+**État : point 2 (fluidité) en attente d'avis.** Prochain : point 3, départ aux bâtons. Pas encore de score.
 
 ## Jouer
 
@@ -150,11 +150,27 @@ Rails : accroche seulement par le dessus et à 35 cm de l'axe au plus ; décalé
 ## Performance
 
 - Cinq niveaux d'image : minimal, léger, équilibré, élevé, ultra. Le jeu choisit seul (départ : léger sur téléphone, élevé sur PC), vise 60 images par seconde et retient le niveau trouvé. Réglage « Qualité » dans Options pour l'imposer.
-- Le relief a quatre niveaux de détail selon la distance ; l'écart reste sous un pixel, sans fente entre les morceaux.
+- Budget par image, ombres comprises, respecté aux cinq niveaux, sur cinq endroits de chaque piste (`tools/budget.mjs`) :
+
+| Niveau | Maximum | Pire image du vrai jeu | Tout redessiné d'un coup |
+|---|---|---|---|
+| Minimal | 100 appels, 200k triangles | 26, 103k | 59, 178k |
+| Léger | 140, 325k | 32, 160k | 65, 236k |
+| Équilibré | 180, 450k | 40, 189k | 71, 265k |
+| Élevé | 215, 625k | 45, 224k | 77, 308k |
+| Ultra | 250, 800k | 49, 243k | 77, 315k |
+
+- Neige (`relief.ts`, `terrain.ts`) : un seul jeu de sommets, tous posés sur `height()`, cinq niveaux de détail, quatre appels à l'écran. Pas de fente entre les morceaux (testé).
+- Forêt (`trees.ts`, `cards.ts`) : arbres entiers jusqu'à 22 à 60 m selon le niveau ; au-delà, des images plates prises au chargement sous 8 angles et 2 hauteurs, toutes en un appel.
+- Objets fixes (`solid.ts`) et rails : rangés le long de la piste, une tranche se dessine en un appel. Skieur : un squelette, 5 appels au lieu de 144.
+- Ombres (`cascades.ts`) : la carte du skieur à chaque image, la deuxième une fois sur deux, la troisième tous les 3 m. Reflets étalés face par face.
+- Changement de qualité (`Shift` dans `quality.ts`) : les réglages glissent pendant 1,6 s. Seule la définition de l'image change d'un coup.
+- Aucun shader ni texture créé en pleine descente. Mémoire jetable (`tools/memoire.mjs`), Ultra : 536 → 50 Ko par image sur Big Air, 428 → 65 au Snowpark ; il reste des nombres du moteur JavaScript et l'intérieur de Three.js.
 - Calculés une seule fois au chargement (`src/render/bake.ts`, `shade.ts`) : ombres du décor, nuages, roche des montagnes.
 - En pause, rien n'est redessiné. Au menu, une image sur deux après cinq secondes.
 - Si le téléphone vide la carte graphique (changement d'application), la montagne est recalculée au retour et la descente reprend.
-- Coût d'une image en rendu logiciel, avant et après : téléphone, Snowpark 322 → 145 ms, Big Air 206 → 91 ms ; PC, 1170 → 450 ms et 1040 → 280 ms. Ces chiffres se comparent entre eux, ils ne donnent pas les images par seconde d'un vrai appareil.
+- Coût d'une image dessinée par le processeur, avant et après le point 2 : téléphone Minimal, Big Air 109-130 → 93 ms, Snowpark 181-236 → 146-162 ms ; PC Ultra 960×540, 628-685 → 521-552 et 1049-1220 → 838-997 ms. Ces chiffres se comparent entre eux, ils ne donnent pas les images par seconde d'un vrai appareil.
+- Chargement, calcul seul, processeur ralenti deux fois : Big Air 3,5 → 2,1 s, Snowpark 6,3 → 3,1 s. Le travail de la carte graphique s'y ajoute et n'est pas mesurable sans elle.
 
 ## Construire et tester
 
@@ -176,6 +192,8 @@ node tools/ecoute.mjs [dossier] [musique|effets|descente]   # niveaux du son, et
 node tools/apercus.mjs                        # refait les images du choix de piste
 node tools/passage.mjs dossier facile2 KeyA 12 4x3        # un passage de rail en douze images
 node tools/run-parc.mjs dossier facile 40 640x480         # un run complet du Snowpark
+node tools/budget.mjs bigair --niveaux 0,4 --detail        # appels et triangles par image, par objet (--tel, --plein)
+node tools/memoire.mjs snowpark               # mémoire créée par image, par fonction
 node tools/parc.ts                            # durée et vitesses des deux lignes, avec et sans W
 node tools/mesure.ts | cmp - tests/big-air.json           # Big Air n'a pas bougé
 ```
@@ -185,7 +203,7 @@ Les outils de capture lisent `dist/` : lancer `npm run build` avant.
 ## Phases
 
 1. Terrain, glisse, caméra : validée
-2. Kickers, rotations, réceptions : validée. **Snowpark** livré. Refonte : 1 physique livrée, puis figures, checkpoints, cartes, menu et son (en attente d'avis) ; restent 2 optimisation, 3 environnement vivant, 4 son placé dans l'espace et sensations
+2. Kickers, rotations, réceptions : validée. **Snowpark** livré. Refonte : 1 physique livrée, puis figures, checkpoints, cartes, menu et son. Feuille de route en huit points : 1 corrections validé, 2 fluidité livré ; restent 3 départ aux bâtons, 4 graphismes, 5 végétation, 6 vie sur la piste, 7 télésiège, 8 score et ralenti
 3. Skieur complet, animations, grabs
 4. Figures, score, HUD
 5. Lumière, neige, décor, particules, son
@@ -196,7 +214,8 @@ Les outils de capture lisent `dist/` : lancer `npm run build` avant.
 - Pointe à 81-82 km/h après le kicker final avec W, au-dessus des 65 km/h visés.
 - Les kickers donnent 0,9 à 1,9 s en l'air sans pop : un 180 ou un 360, pas de cork 720.
 - Neige moins granuleuse que la référence, sapins un peu réguliers, textures peintes par le code et non photographiées.
-- En rendu logiciel, une image coûte encore 1,6 fois celle de Big Air.
+- En rendu logiciel, une image coûte encore 1,6 à 1,8 fois celle de Big Air : c'est le nombre de pixels qui compte, pas les triangles.
+- Au loin, les sapins paraissent plus touffus qu'avant le point 2 : l'ancienne version les éclaircissait à distance.
 
 ### Restes connus du menu et du son
 

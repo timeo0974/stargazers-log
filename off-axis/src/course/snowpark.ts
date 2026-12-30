@@ -84,8 +84,11 @@ function carved(u: number, s: number) {
     const k = PARK_KICKERS[i], w = s - k.lip;
     if (w <= -k.run || w >= k.knuckle + k.landing) continue;
     const v = Math.abs(u - k.u), side = u < k.u ? 1 : 2, soft = smooth(0, k.knuckle + k.landing * 0.6, w);
+    const half = kickerHalf(k, s);
+    // assez loin sur le côté pour que le flanc n'arrive jamais jusque-là : inutile de calculer sa forme
+    if (v >= half + 1.2 + 2.6 * soft) continue;
     // le bord ondule, et le flanc s'éboule par paquets
-    const edge = kickerHalf(k, s) + (0.11 * noise2(s * 0.8, side * 9 + k.lip) + 0.05 * noise2(s * 2.6, side * 5 + k.lip)) * (1 - soft);
+    const edge = half + (0.11 * noise2(s * 0.8, side * 9 + k.lip) + 0.05 * noise2(s * 2.6, side * 5 + k.lip)) * (1 - soft);
     const flank = 0.75 + 0.22 * noise2(s * 1.1 + 40, side * 3 + k.lip) + 2.6 * soft;
     if (v >= edge + flank) continue;
     const m = 1 - smooth(edge, edge + flank, v);
@@ -114,7 +117,7 @@ function bumps(u: number, s: number) {
 /** Neige travaillée : jamais un plan. Presque lisse sur les faces, pour que le décollage reste franc. */
 function waves(u: number, s: number) {
   let calm = smooth(16, 42, s);
-  for (const k of PARK_KICKERS) calm *= 1 - 0.85 * smooth(k.lip - k.run - 7, k.lip - k.run + 1, s) * (1 - smooth(k.lip + 1, k.lip + 9, s)) * (1 - smooth(k.half + 0.5, k.half + 3, Math.abs(u - k.u)));
+  for (const k of PARK_KICKERS) if (s > k.lip - k.run - 7 && s < k.lip + 9) calm *= 1 - 0.85 * smooth(k.lip - k.run - 7, k.lip - k.run + 1, s) * (1 - smooth(k.lip + 1, k.lip + 9, s)) * (1 - smooth(k.half + 0.5, k.half + 3, Math.abs(u - k.u)));
   return calm * (0.11 * noise2(u * 0.13 + 7, s * 0.085) + 0.05 * noise2(u * 0.31, s * 0.21 + 3) + 0.011 * noise2(u * 0.9, s * 0.7));
 }
 
@@ -134,18 +137,20 @@ function height(x: number, z: number) {
 }
 
 /** Dérivation qui ne traverse jamais un lip : juste avant le bord, la pente est celle de la face. */
-function lipBounds(s: number, u: number, e: number): [number, number] {
+let lo = 0, hi = 0;
+function lipBounds(s: number, u: number, e: number) {
   let a = s - e, b = s + e;
   for (const k of PARK_KICKERS)
     if (a < k.lip && b > k.lip && Math.abs(u - k.u) < k.half + 1.4) {
       if (s <= k.lip) b = k.lip; else a = k.lip;
       if (b - a < 1e-4) a = b - e;
     }
-  return [a, b];
+  lo = a; hi = b;
 }
 const E = 0.05;
 function normalAt<T extends Vec3>(x: number, z: number, out: T) {
-  const [a, b] = lipBounds(-z, x - centerX(-z), E);
+  lipBounds(-z, x - centerX(-z), E);
+  const a = lo, b = hi;
   const ds = (height(x, -b) - height(x, -a)) / (b - a), dx = (height(x + E, z) - height(x - E, z)) / (2 * E), l = 1 / Math.hypot(dx, 1, ds);
   out.x = -dx * l; out.y = l; out.z = ds * l;
   return out;

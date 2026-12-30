@@ -27,15 +27,17 @@ export class Mirror {
   /** après un saut de caméra, le cube entier est à refaire */
   cut() { this.owed = 6; }
 
-  update(renderer: WebGLRenderer, scene: Scene, at: Vector3, faces: number) {
-    this.owed = Math.min(6, this.owed + faces);
+  /** @param faces faces à refaire à chaque image ; après un saut de caméra, les six sont refaites au même rythme. `all` : toutes d'un coup */
+  update(renderer: WebGLRenderer, scene: Scene, at: Vector3, faces: number, all = false) {
+    this.owed = all ? 6 : Math.min(6, this.owed + faces);
     if (this.owed < 1) return;
+    let left = all ? 6 : Math.max(1, Math.ceil(faces));
     this.cube.position.copy(at); this.cube.position.y += 1.3;
     this.cube.updateMatrixWorld();
     // le détail de la neige ne se voit pas dans un reflet
     const pom = air.uPom.value, seen = air.uMirror.value;
     air.uPom.value = 0; air.uMirror.value = null;
-    for (; this.owed >= 1; this.owed--) {
+    for (; this.owed >= 1 && left > 0; this.owed--, left--) {
       renderer.setRenderTarget(this.rt, this.face);
       renderer.clear();
       renderer.render(scene, this.cube.children[this.face] as PerspectiveCamera);

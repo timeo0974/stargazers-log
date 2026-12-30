@@ -48,15 +48,17 @@ export function drawMap(canvas: HTMLCanvasElement, c: Course, points: readonly C
 
 /** Bande étroite pendant la descente : le fond est fixe, seul le point du skieur bouge. */
 export class MiniMap {
-  private readonly canvas: HTMLCanvasElement; private readonly dot: HTMLElement; private p: Projection | null = null; private key = ''; private at = '';
+  private readonly canvas: HTMLCanvasElement; private readonly dot: HTMLElement; private p: Projection | null = null; private key = ''; private x = -1; private y = -1;
   constructor(root: HTMLElement) { this.canvas = root.querySelector('canvas')!; this.dot = root.querySelector('i')!; }
   setup(c: Course, points: readonly Checkpoint[], open: number) {
     const h = Math.round(Math.max(130, Math.min(innerHeight - 190, 380))), key = `${c.id} ${open} ${h}`; if (key === this.key) return;
     this.key = key; this.p = drawMap(this.canvas, c, points, open, 54, h);
   }
   move(x: number, s: number) {
-    if (!this.p) return; const t = `translate(${this.p.x(x).toFixed(1)}px, ${Math.min(this.p.h, Math.max(0, this.p.y(s))).toFixed(1)}px)`;
-    if (t !== this.at) this.dot.style.transform = this.at = t;
+    if (!this.p) return;
+    // au demi-pixel : le reste du temps, rien n'est écrit dans la page
+    const px = Math.round(this.p.x(x) * 2) / 2, py = Math.round(Math.min(this.p.h, Math.max(0, this.p.y(s))) * 2) / 2;
+    if (px !== this.x || py !== this.y) { this.x = px; this.y = py; this.dot.style.transform = `translate(${px}px, ${py}px)`; }
   }
 }
 

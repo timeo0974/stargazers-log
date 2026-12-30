@@ -1,12 +1,26 @@
 import { CanvasTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, SRGBColorSpace } from 'three';
-import { noise2, rng } from '../course/maths.ts';
+import { hash2, rng } from '../course/maths.ts';
 
-/** Bruit périodique, pour des textures qui se répètent sans couture. */
-function tileNoise(x: number, y: number, px: number, py: number) {
-  const fx = x / px, fy = y / py;
-  const a = noise2(x, y), b = noise2(x - px, y), c = noise2(x, y - py), d = noise2(x - px, y - py);
-  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-  return (a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + d * sx) * sy;
+/**
+ * Bruit périodique, pour des textures qui se répètent sans couture : `n` × `n` valeurs couvrant `px` × `py` mailles.
+ * C'est `noise2` fondu avec lui-même, décalé d'une période. Les quatre bruits partagent leurs poids :
+ * les seize nombres tirés au sort d'une maille ne sont calculés qu'une fois pour tous les pixels qu'elle contient.
+ */
+export function tileNoise(n: number, px: number, py: number) {
+  const out = new Float32Array(n * n), h = new Float64Array(16), ease = (f: number) => f * f * f * (f * (f * 6 - 15) + 10);
+  for (let y = 0; y < n; y++) {
+    const v = (y / n) * py, iy = Math.floor(v), uy = ease(v - iy), fy = y / n, sy = fy * fy * (3 - 2 * fy);
+    for (let x = 0, cell = -1; x < n; x++) {
+      const u = (x / n) * px, ix = Math.floor(u), ux = ease(u - ix), fx = x / n, sx = fx * fx * (3 - 2 * fx);
+      if (ix !== cell) {
+        cell = ix;
+        for (let k = 0; k < 4; k++) { const cx = ix - (k & 1) * px, cy = iy - (k >> 1) * py; h[k * 4] = hash2(cx, cy); h[k * 4 + 1] = hash2(cx + 1, cy); h[k * 4 + 2] = hash2(cx, cy + 1); h[k * 4 + 3] = hash2(cx + 1, cy + 1); }
+      }
+      const at = (k: number) => { const a = h[k], b = h[k + 1], c = h[k + 2], d = h[k + 3]; return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy; };
+      out[y * n + x] = ((at(0) * (1 - sx) + at(4) * sx) * (1 - sy) + (at(8) * (1 - sx) + at(12) * sx) * sy) * 2 - 1;
+    }
+  }
+  return out;
 }
 
 function normalFromHeight(h: Float32Array, n: number, strengthX: number, strengthY: number, extra?: (i: number) => number) {
@@ -41,30 +55,23 @@ function finish(data: Uint8Array, n: number, aniso: number) {
  */
 export const CORDUROY = { width: 1.6, length: 3.2, ridges: 21 };
 export function corduroy(aniso: number) {
-  const n = 512, h = new Float32Array(n * n), r = rng(7);
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const u = x / n, v = y / n;
-      const wobble = 0.1 * tileNoise(u * 6, v * 5, 6, 5);
-      const phase = (u * CORDUROY.ridges + wobble) % 1;
+  const n = 512, h = new Float32Array(n * n), r = rng(7), sway = tileNoise(n, 6, 5), worn = tileNoise(n, 28, 22), grit = tileNoise(n, 60, 110), dust = tileNoise(n, 90, 170);
+  for (let y = 0, i = 0; y < n; y++)
+    for (let x = 0; x < n; x++, i++) {
+      const phase = ((x / n) * CORDUROY.ridges + 0.1 * sway[i]) % 1;
       // dos arrondi, sillon étroit
       let ridge = Math.pow(Math.abs(Math.sin(Math.PI * phase)), 0.62);
       // la strie s'effrite par endroits
-      ridge *= 0.8 + 0.2 * tileNoise(u * 28, v * 22, 28, 22);
-      const crumbs = Math.max(0, tileNoise(u * 60, v * 110, 60, 110) - 0.42) * 0.85;
-      h[y * n + x] = 0.12 + 0.62 * ridge + crumbs * 0.5 + 0.07 * tileNoise(u * 90, v * 170, 90, 170);
+      ridge *= 0.8 + 0.2 * worn[i];
+      const crumbs = Math.max(0, grit[i] - 0.42) * 0.85;
+      h[i] = 0.12 + 0.62 * ridge + crumbs * 0.5 + 0.07 * dust[i];
     }
   return finish(normalFromHeight(h, n, 2.6, 1.7, () => (r() > 0.988 ? 160 + r() * 95 : r() * 60)), n, aniso);
 }
 
 /** Neige non damée et relief moyen : bosses molles, à grande échelle. */
 export function powder(aniso: number) {
-  const n = 256, h = new Float32Array(n * n);
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const u = x / n, v = y / n;
-      h[y * n + x] = 0.5 + 0.3 * tileNoise(u * 6, v * 6, 6, 6) + 0.14 * tileNoise(u * 15, v * 15, 15, 15) + 0.07 * tileNoise(u * 38, v * 38, 38, 38);
-    }
+  const n = 256, wide = tileNoise(n, 6, 6), mid = tileNoise(n, 15, 15), fine = tileNoise(n, 38, 38), h = wide.map((v, i) => 0.5 + 0.3 * v + 0.14 * mid[i] + 0.07 * fine[i]);
   return finish(normalFromHeight(h, n, 5, 5), n, aniso);
 }
 
@@ -102,11 +109,20 @@ export function oldTracks(aniso: number) {
   const g = c.getContext('2d', { willReadFrequently: true })!, px = W / 32;
   g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, W, H);
   g.lineCap = 'round'; g.lineJoin = 'round';
-  const path = (f: (s: number) => number, a: number, b: number, off: number, width: number, style: string) => {
+  /** points d'une trace, tous les mètres : place, puis direction du côté */
+  const spots = new Float32Array(4 * 200);
+  let count = 0, low = 0, high = 0;
+  const follow = (f: (s: number) => number, a: number, b: number) => {
+    count = 0; low = a; high = b;
+    for (let s = a; s <= b; s += 1) { const m = f(s + 0.5) - f(s - 0.5), l = Math.hypot(1, m), o = count++ * 4; spots[o] = f(s) + 16; spots[o + 1] = s; spots[o + 2] = 1 / l; spots[o + 3] = -m / l; }
+  };
+  const path = (off: number, width: number, style: string) => {
     g.strokeStyle = style; g.lineWidth = Math.max(1, width * px);
+    // la tuile se répète : une trace qui sort en bas rentre en haut
     for (const lap of [-128, 0, 128]) {
+      if (high + lap < -2 || low + lap > 130) continue;
       g.beginPath();
-      for (let s = a; s <= b; s += 1) { const e = 0.5, m = (f(s + e) - f(s - e)), l = Math.hypot(1, m), x = (f(s) + (off / l) + 16) * px, y = (s + lap - (off * m) / l) * px; if (s === a) g.moveTo(x, y); else g.lineTo(x, y); }
+      for (let i = 0; i < count; i++) { const o = i * 4, x = (spots[o] + off * spots[o + 2]) * px, y = (spots[o + 1] + lap + off * spots[o + 3]) * px; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
       g.stroke();
     }
   };
@@ -120,20 +136,26 @@ export function oldTracks(aniso: number) {
     if (r() < 0.2) {
       // dérapage : une large bande raclée, bourrelet d'un côté
       const wide = 0.7 + r() * 0.9, b = a + 5 + r() * 9;
-      path(f, a, b, 0, wide, `rgba(98,98,98,${0.3 * fresh})`); path(f, a, b, wide / 2, 0.14, `rgba(214,214,214,${0.7 * fresh})`);
+      follow(f, a, b); path(0, wide, `rgba(98,98,98,${0.3 * fresh})`); path(wide / 2, 0.14, `rgba(214,214,214,${0.7 * fresh})`);
       continue;
     }
+    follow(f, a, a + len);
     for (const side of [-gap, gap]) {
-      path(f, a, a + len, side + 0.07, 0.075, `rgba(196,196,196,${edge * fresh})`);
-      path(f, a, a + len, side - 0.07, 0.075, `rgba(196,196,196,${edge * fresh})`);
-      path(f, a, a + len, side, 0.095, `rgba(70,70,70,${0.62 * fresh})`);
+      path(side + 0.07, 0.075, `rgba(196,196,196,${edge * fresh})`);
+      path(side - 0.07, 0.075, `rgba(196,196,196,${edge * fresh})`);
+      path(side, 0.095, `rgba(70,70,70,${0.62 * fresh})`);
     }
   }
   // rouge et vert : pente en travers et en long, bleu : hauteur. Une seule lecture suffit au rendu
-  const src = g.getImageData(0, 0, W, H).data, out = new Uint8Array(W * H * 4), at = (x: number, y: number) => src[(((y + H) % H) * W + Math.min(W - 1, Math.max(0, x))) * 4];
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = (y * W + x) * 4;
-    out[i] = 128 + (at(x + 1, y) - at(x - 1, y)) / 2; out[i + 1] = 128 + (at(x, y + 1) - at(x, y - 1)) / 2; out[i + 2] = at(x, y); out[i + 3] = 255;
+  const src = new Uint32Array(g.getImageData(0, 0, W, H).data.buffer), out = new Uint8Array(W * H * 4), px4 = new Uint32Array(out.buffer);
+  for (let y = 0; y < H; y++) {
+    const o = y * W, above = ((y + H - 1) % H) * W, below = ((y + 1) % H) * W;
+    let left = src[o] & 255, here = left;
+    for (let x = 0; x < W; x++) {
+      const right = x + 1 < W ? src[o + x + 1] & 255 : here;
+      px4[o + x] = (128 + (right - left) / 2) | ((128 + ((src[below + x] & 255) - (src[above + x] & 255)) / 2) << 8) | (here << 16) | 0xff000000;
+      left = here; here = right;
+    }
   }
   const t = new DataTexture(out, W, H, RGBAFormat);
   t.wrapS = t.wrapT = RepeatWrapping; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true;

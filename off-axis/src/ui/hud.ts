@@ -7,6 +7,8 @@ import type { Cue, Key, Lesson } from '../game/training.ts';
 import { seconds } from '../game/records.ts';
 
 const deg = (r: number) => (r * 180) / Math.PI;
+/** Nombre entier affiché : aucun texte n'est fabriqué tant qu'il ne change pas. */
+export class Count { private was = NaN; private readonly el: HTMLElement; constructor(el: HTMLElement) { this.el = el; } set(v: number) { const n = Math.round(v); if (n !== this.was) { this.was = n; this.el.textContent = String(n); } } }
 /** N'écrit dans la page que ce qui change : rien à recalculer les autres images. */
 class Slot { private was = ''; private readonly el: HTMLElement; constructor(el: HTMLElement) { this.el = el; } set(t: string) { if (t !== this.was) this.el.textContent = this.was = t; } }
 class Bar { private was = -1; private readonly el: HTMLElement; constructor(el: HTMLElement) { this.el = el; } set(v: number) { const q = Math.round(v * 100); if (q !== this.was) { this.was = q; this.el.style.transform = `scaleX(${q / 100})`; } } }
@@ -19,6 +21,8 @@ export class Hud {
   private readonly figure: HTMLElement; private readonly name: Slot; private readonly turn: Slot; private readonly sub: Slot; private readonly ring: SVGCircleElement;
   private readonly gauge: HTMLElement; private readonly squat: Bar; private readonly wind: Bar; private readonly armed: Slot;
   private hold = 0; private state = '';
+  /** dernière figure écrite : rien n'est refait tant que ni le nom ni le degré ne changent */
+  private family = ''; private grab = ''; private turned = -1; private shown = false;
   /** visible, et comment : `air` en vol, `ok` ou `rate` à la réception, vide sinon */
   private mark(s: string) { if (s !== this.state) { this.figure.className = this.state = s; } }
 
@@ -41,13 +45,18 @@ export class Hud {
       const r = k.rot, family = liveFamily(r), grab = k.grab > 0.6 ? GRABS[k.grabKind].name.toUpperCase() : '';
       if (family || grab) {
         const flips = r.axis === 'backflip' || r.axis === 'frontflip', a = Math.abs(r.total), per = r.axis === 'spin' ? Math.PI : TURN, off = Math.abs(a - Math.round(a / per) * per);
-        this.name.set([family, grab].filter(Boolean).join(' / ')); this.turn.set(family ? `${deg(a).toFixed(0)}°` : ''); this.sub.set('');
         // l'anneau se remplit à chaque tour et vire à l'orange quand les skis sont dans le bon sens pour poser
-        this.ring.style.strokeDasharray = `${((family ? a % TURN : 0) / TURN) * LOOP} ${LOOP}`;
-        this.mark(`air${family ? '' : ' seul'}${family && a > 1 && off < (flips ? 0.44 : 0.52) ? ' pose' : ''}`); this.hold = 0;
+        const turned = Math.round(deg(a)), pose = !!family && a > 1 && off < (flips ? 0.44 : 0.52);
+        if (family !== this.family || grab !== this.grab || turned !== this.turned || !this.shown) {
+          this.family = family; this.grab = grab; this.turned = turned; this.shown = true;
+          this.name.set(family && grab ? `${family} / ${grab}` : family || grab); this.turn.set(family ? `${turned}°` : ''); this.sub.set('');
+          this.ring.style.strokeDasharray = `${((family ? a % TURN : 0) / TURN) * LOOP} ${LOOP}`;
+        }
+        this.mark(family ? (pose ? 'air pose' : 'air') : 'air seul'); this.hold = 0;
       } else if (this.hold <= 0) this.mark('');
       return;
     }
+    this.shown = false;
     if (this.hold > 0 && (this.hold -= dt) <= 0) this.mark(''); else if (this.hold <= 0) this.mark('');
   }
 

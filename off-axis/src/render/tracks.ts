@@ -30,11 +30,11 @@ export class Tracks {
     g.setAttribute('position', this.pos); g.setAttribute('normal', this.nor); g.setAttribute('aCut', this.cut);
     g.setIndex(this.index);
     g.setDrawRange(0, 0);
-    const m = weathered(new MeshStandardMaterial({ color: new Color(0.8, 0.83, 0.9), roughness: 0.6, transparent: true, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), {
+    const m = weathered(new MeshStandardMaterial({ color: new Color(0.8, 0.83, 0.9), roughness: 0.6, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), {
       // aCut : position en travers (-1 … 1), profondeur, direction de travers
       vertPars: 'attribute vec4 aCut; varying vec4 vCut;', vertMain: 'vCut = aCut;', fragPars: /* glsl */ `
         varying vec4 vCut;
-        uniform float uPom;
+        uniform float uPom, uDeep;
         float cutAt(float x) { float a = abs(x); return -(1. - smoothstep(.5, .74, a)) + .22 * smoothstep(.72, .85, a) * (1. - smoothstep(.87, 1., a)); }`,
       color: /* glsl */ `
         // relief en parallaxe : le regard descend jusqu'au fond de la trace, profond de quelques centimètres
@@ -43,7 +43,7 @@ export class Tracks {
         float cx = vCut.x;
         if (uPom > 0.) {
           vec3 gn = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz), v = normalize(cameraPosition - vWPos);
-          float slide = -dot(v.xz, across) / max(dot(v, gn), .12) * min(.045, wide * .4) * vCut.y / wide;
+          float slide = -dot(v.xz, across) / max(dot(v, gn), .12) * min(.045, wide * .4) * vCut.y / wide * uDeep;
           float d = 0.;
           for (int i = 0; i < 10; i++) { if (d >= -cutAt(cx)) break; d += .1; cx = clamp(vCut.x + slide * d, -1., 1.); }
         }
@@ -95,9 +95,9 @@ export class Tracks {
     }
     if (this.joined) {
       let q = this.quads * 6;
-      for (const a of [0, 2]) {
+      for (let a = 0; a < 4; a += 2) {
         const p = base - 4 + a, c = base + a;
-        for (const v of [p, p + 1, c, p + 1, c + 1, c]) this.index.setX(q++, v);
+        this.index.setXYZ(q, p, p + 1, c); this.index.setXYZ(q + 3, p + 1, c + 1, c); q += 6;
         this.quads++;
       }
       this.index.addUpdateRange((this.quads - 2) * 6, 12);

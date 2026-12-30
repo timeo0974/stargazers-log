@@ -144,8 +144,10 @@ export function height(x: number, z: number) {
   return baseHeight(s) + rollers(u, s) + outside(u, s) + kickers(u, s);
 }
 
+/** bornes trouvées par `sBounds` : appelé des centaines de fois par image, il ne crée aucun objet */
+let lo = 0, hi = 0;
 /** Bornes de dérivation qui ne traversent jamais un lip : la pente vue juste avant le bord est celle de la face. */
-function sBounds(s: number, e: number): [number, number] {
+function sBounds(s: number, e: number) {
   let a = s - e, b = s + e;
   for (const k of KICKERS)
     if (a < k.lip && b > k.lip) {
@@ -153,14 +155,15 @@ function sBounds(s: number, e: number): [number, number] {
       else a = k.lip;
       if (b - a < 1e-4) a = b - e;
     }
-  return [a, b];
+  lo = a; hi = b;
 }
 
 const E = 0.05;
 
 /** Normale unitaire du terrain. */
 export function normalAt<T extends Vec3>(x: number, z: number, out: T) {
-  const [a, b] = sBounds(-z, E);
+  sBounds(-z, E);
+  const a = lo, b = hi;
   const dhds = (height(x, -b) - height(x, -a)) / (b - a);
   const dhdx = (height(x + E, z) - height(x - E, z)) / (2 * E);
   // h(x, z) avec s = -z : dh/dz = -dh/ds

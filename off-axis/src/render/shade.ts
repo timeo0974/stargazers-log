@@ -1,4 +1,4 @@
-import { DepthTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, OrthographicCamera as Ortho, RGFormat, ShaderMaterial, UnsignedByteType, Matrix3, Matrix4, MeshDepthMaterial, OrthographicCamera, UnsignedIntType, Vector3, WebGLRenderTarget, DoubleSide, NearestFilter, type Object3D, type Scene, type WebGLRenderer } from 'three';
+import { DepthTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, OrthographicCamera as Ortho, RGFormat, ShaderMaterial, UnsignedByteType, Matrix3, Matrix4, MeshDepthMaterial, OrthographicCamera, UnsignedIntType, Vector3, WebGLRenderTarget, DoubleSide, NearestFilter, type BufferGeometry, type Object3D, type Scene, type WebGLRenderer } from 'three';
 import { air, GROUND_UV } from './atmosphere.ts';
 import type { Course } from '../course/course.ts';
 
@@ -27,7 +27,7 @@ export function bakeShade(renderer: WebGLRenderer, scene: Scene, course: Course,
   cam.lookAt(mid);
   cam.updateMatrixWorld();
   const was = scene.overrideMaterial, shadow = renderer.shadowMap.enabled;
-  scene.overrideMaterial = new MeshDepthMaterial({ side: DoubleSide });
+  const flat = (scene.overrideMaterial = new MeshDepthMaterial({ side: DoubleSide }));
   renderer.shadowMap.enabled = false;
   const shoot = (layer: number, size: number) => {
     const w = size / 8, depth = new DepthTexture(w, size, renderer.capabilities.isWebGL2 ? FloatType : UnsignedIntType);
@@ -43,7 +43,7 @@ export function bakeShade(renderer: WebGLRenderer, scene: Scene, course: Course,
   };
   const depth = shoot(SHADE_LAYER, long), relief = shoot(RELIEF_LAYER, long);
   renderer.shadowMap.enabled = shadow;
-  scene.overrideMaterial = was;
+  scene.overrideMaterial = was; flat.dispose();
   air.uReliefMap.value = relief;
   air.uShadeMap.value = depth;
   air.uShadeSpan.value.set(half * 2, len * across + 40);
@@ -90,24 +90,25 @@ void main() {
 }`;
 
 /** Déplie la piste dans une texture et y range la part de soleil reçue par chaque point de neige. */
-export async function bakeGround(renderer: WebGLRenderer, terrain: Object3D, view: Matrix3, long: number, aniso: number, breath: () => Promise<void>) {
+export async function bakeGround(renderer: WebGLRenderer, { geometry, ranges }: { geometry: BufferGeometry; ranges: ReadonlyArray<readonly [number, number]> }, view: Matrix3, long: number, aniso: number, breath: () => Promise<void>) {
   const rt = new WebGLRenderTarget(long / 8, long, { format: RGFormat, type: UnsignedByteType, depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
   rt.texture.anisotropy = Math.max(2, aniso / 4);
   made.push(rt);
   const mat = new ShaderMaterial({ vertexShader: BAKE_VERT, fragmentShader: BAKE_FRAG, side: DoubleSide, depthTest: false, depthWrite: false, uniforms: { ...air, uLightView: { value: view } } });
   const cam = new Ortho(), auto = renderer.autoClear;
-  const chunks = terrain.children.filter((o): o is Mesh => o instanceof Mesh);
-  for (let i = 0; i < chunks.length; i++) {
-    const m = new Mesh(chunks[i].geometry, mat);
-    m.frustumCulled = false;
+  const m = new Mesh(geometry, mat);
+  m.frustumCulled = false;
+  for (let i = 0; i < ranges.length; i++) {
+    geometry.setDrawRange(...ranges[i]);
     renderer.autoClear = i === 0;
     // les mipmaps ne servent qu'une fois la texture complète
-    rt.texture.generateMipmaps = i === chunks.length - 1;
+    rt.texture.generateMipmaps = i === ranges.length - 1;
     renderer.setRenderTarget(rt);
     renderer.render(m, cam);
     renderer.setRenderTarget(null);
-    if (i % 6 === 5) await breath();
+    if (i % 10 === 9) await breath();
   }
+  mat.dispose();
   renderer.autoClear = auto;
   air.uGround.value = rt.texture;
 }

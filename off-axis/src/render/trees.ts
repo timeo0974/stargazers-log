@@ -1,20 +1,22 @@
-import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, type Mesh, MeshStandardMaterial, Quaternion, type Texture, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Frustum, Group, InstancedMesh, Matrix4, MeshDepthMaterial, MeshStandardMaterial, Sphere, Vector3, type Material, type OrthographicCamera, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three';
 import type { Course } from '../course/course.ts';
 import { rng } from '../course/maths.ts';
-import { plantForest, treesFor, type TreeSpot } from '../course/obstacles.ts';
+import { plantForest, treesFor } from '../course/obstacles.ts';
 import { weathered } from './atmosphere.ts';
-import { CAST_LAYER, castsNear } from './cascades.ts';
-import { MIRROR_LAYER, reflects } from './mirror.ts';
-import { frostedKinds } from './frost.ts';
-import { castsShade, SHADE_LAYER } from './shade.ts';
+import { Cards, VIEWS } from './cards.ts';
+import { CAST_LAYER } from './cascades.ts';
+import { MIRROR_LAYER } from './mirror.ts';
+import { FROST_COLOR, FROST_GLOW, frostedKinds } from './frost.ts';
+import { SHADE_LAYER } from './shade.ts';
 
 const NEEDLE = new Color(0.035, 0.075, 0.095), NEEDLE_TIP = new Color(0.08, 0.14, 0.16), SNOW = new Color(0.84, 0.88, 0.96), BARK = new Color(0.1, 0.065, 0.055);
 
 /**
  * Sapin de hauteur 1 : étages de branches tombantes, neige dessus, aiguilles sombres dessous.
  * Les pointes alternent long/court pour casser la silhouette de cône.
+ * @param dark sans le dessous des branches ni le tronc : assez pour une ombre lointaine
  */
-function fir(tiers: number, sides: number, seed: number) {
+function fir(tiers: number, sides: number, seed: number, dark = false) {
   const r = rng(seed), pos: number[] = [], col: number[] = [], nor: number[] = [];
   const tri = (a: number[], b: number[], c: number[], ca: Color, cb: Color, cc: Color, out: Vector3) => {
     pos.push(...a, ...b, ...c);
@@ -26,7 +28,7 @@ function fir(tiers: number, sides: number, seed: number) {
     for (let i = 0; i < 3; i++) nor.push(n.x, n.y, n.z);
   };
   // tronc
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < (dark ? 0 : 5); i++) {
     const a = (i / 5) * Math.PI * 2, b = ((i + 1) / 5) * Math.PI * 2, w = 0.016;
     const p = (t: number, y: number, k: number) => [Math.cos(t) * w * k, y, Math.sin(t) * w * k];
     const o = new Vector3(Math.cos((a + b) / 2), 0, Math.sin((a + b) / 2));
@@ -52,7 +54,7 @@ function fir(tiers: number, sides: number, seed: number) {
       const o = new Vector3(A[0] + B[0], 0, A[2] + B[2]).normalize();
       const mix = (k: number) => NEEDLE_TIP.clone().lerp(SNOW, Math.min(1, k));
       tri(apex, B, A, mix(heavy + 0.1), mix(tipSnow[j] * heavy + 0.12), mix(tipSnow[i] * heavy + 0.12), o.clone().setY(0.75));
-      if (tiers > 4) tri(hub, A, B, NEEDLE, NEEDLE, NEEDLE, o.clone().setY(-0.5));
+      if (!dark) tri(hub, A, B, NEEDLE, NEEDLE, NEEDLE, o.clone().setY(-0.5));
     }
   }
   const g = new BufferGeometry();
@@ -62,100 +64,161 @@ function fir(tiers: number, sides: number, seed: number) {
   return g;
 }
 
-interface Lot { z: number; near: Mesh[]; far: Mesh[]; cast: Mesh[]; back: Mesh[]; dim: Mesh[] }
-const LOT = 64;
-/** Snowpark : au-delà, l'ombre d'un sapin (deux fois sa hauteur) n'atteint plus la piste, et la lisière le cache à moitié. */
-const EDGE = 36;
-/** Snowpark : plus loin que ça, toute la forêt d'un morceau tient en une seule forme légère. */
-const DIM = 100;
+/** @param ink couleur du sapin à cet endroit : elle dit s'il s'agit de bois, d'aiguilles ou de neige */
+const FIR_GLOW = (ink: string) => /* glsl */ `
+      {
+        vec3 l = normalize((viewMatrix * vec4(uLight, 0.)).xyz);
+        float through = pow(clamp(dot(geometryViewDir, -normalize(l + normal * .45)), 0., 1.), 3.);
+        float snowy = smoothstep(.16, .6, ${ink}.g), wood = step(${ink}.b, ${ink}.r);
+        // l'autre face de la branche est éclairée même quand celle-ci est à l'ombre de sa propre épaisseur
+        float reach = mix(.35, 1., sunLit) * (1. - wood);
+        outgoingLight += uLightCol * through * reach * mix(vec3(.026, .052, .014), vec3(.034, .018, .015), snowy);
+      }`;
 
+/** Des arbres d'une même forme, choisis à chaque image parmi toute la forêt. Rien n'est envoyé à la carte graphique tant que le choix ne change pas. */
+class Crowd {
+  readonly mesh: InstancedMesh;
+  private readonly ids: Int32Array; private readonly turn: Float32Array;
+  private readonly m: Float32Array;
+  private readonly range = { start: 0, count: 0 };
+  private n = 0;
+  private changed = false;
+  /** rien n'a encore été envoyé à la carte graphique : la première image s'en charge, avec un arbre de taille nulle s'il le faut */
+  private cold = true;
+
+  constructor(g: BufferGeometry, mat: Material, room: number, layer: number) {
+    this.mesh = new InstancedMesh(g, mat, room);
+    this.ids = new Int32Array(room).fill(-1); this.turn = new Float32Array(room);
+    this.m = this.mesh.instanceMatrix.array as Float32Array;
+    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.count = 0; this.mesh.visible = false;
+    this.mesh.layers.set(layer);
+  }
+  begin() { this.n = 0; this.changed = false; }
+  put(i: number, x: number, y: number, z: number, w: number, h: number, yaw: number) {
+    const { m, ids, turn, n } = this;
+    if (n >= ids.length) return;
+    this.n++;
+    yaw = Math.fround(yaw);
+    if (ids[n] === i && turn[n] === yaw) return;
+    ids[n] = i; turn[n] = yaw; this.changed = true;
+    const o = n * 16, c = Math.cos(yaw) * w, s = Math.sin(yaw) * w;
+    m[o] = c; m[o + 1] = 0; m[o + 2] = -s; m[o + 3] = 0; m[o + 4] = 0; m[o + 5] = h; m[o + 6] = 0; m[o + 7] = 0; m[o + 8] = s; m[o + 9] = 0; m[o + 10] = c; m[o + 11] = 0; m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
+  }
+  end() {
+    const { mesh, range } = this, a = mesh.instanceMatrix;
+    mesh.count = this.n; mesh.visible = this.n > 0;
+    if (this.cold) { this.cold = false; mesh.count = Math.max(1, this.n); mesh.visible = true; }
+    if (!this.changed) return;
+    range.count = this.n * 16;
+    if (a.updateRanges[0] !== range) { a.updateRanges.length = 0; a.updateRanges.push(range); }
+    a.needsUpdate = true;
+  }
+}
+
+/** Snowpark : au-delà, l'ombre d'un sapin (deux fois sa hauteur) n'atteint plus la piste. */
+const EDGE = 36;
+const SECTOR = (Math.PI * 2) / VIEWS;
+
+/**
+ * La forêt. Près de la caméra, des arbres entiers ; plus loin, des images plates (voir `Cards`), toutes en un seul appel.
+ * Un arbre qui passe de l'un à l'autre est tourné pour présenter exactement l'angle de son image : le changement ne se voit pas.
+ */
 export class Forest {
   readonly group = new Group();
-  private readonly lots: Lot[] = [];
-  private readonly nearRange: number;
+  readonly cards: Cards;
+  private readonly count: number;
+  /** x, y, z, angle, puis largeur, hauteur, sorte */
+  private readonly spot: Float32Array; private readonly form: Float32Array;
+  private readonly deep: Float32Array;
+  /** angle affiché, et arbre actuellement dessiné en entier */
+  private readonly yaw: Float32Array; private readonly whole: Uint8Array;
+  private readonly near: Crowd[];
+  /** par cascade d'ombre, puis par sorte : la même foule peut servir à plusieurs sortes */
+  private readonly casts: Crowd[][];
   private readonly map: Texture | null = null;
+  private readonly frustum = new Frustum(); private readonly vp = new Matrix4(); private readonly ball = new Sphere(); private readonly l = new Vector3();
+  private readonly park: boolean;
 
-  constructor(course: Course, count: number, nearRange: number, aniso: number) {
-    // un arbre givré de près coûte deux fois un sapin de Big Air : moins d'arbres, et le détail s'arrête plus tôt
-    const park = course.id === 'snowpark', spots = plantForest(course, treesFor(course, count));
-    this.nearRange = park ? nearRange * 0.5 : nearRange;
-    const frost = park ? frostedKinds(aniso) : null;
+  constructor(renderer: WebGLRenderer, course: Course, count: number, aniso: number, tall: number) {
+    const park = (this.park = course.id === 'snowpark'), spots = plantForest(course, treesFor(course, count)).sort((a, b) => b.z - a.z), n = (this.count = spots.length);
+    this.spot = new Float32Array(n * 4); this.form = new Float32Array(n * 3); this.deep = new Float32Array(n); this.yaw = new Float32Array(n); this.whole = new Uint8Array(n);
+    spots.forEach((t, i) => { this.spot.set([t.x, t.y, t.z, t.a], i * 4); this.form.set([t.w, t.h, t.kind], i * 3); this.deep[i] = t.deep; this.yaw[i] = t.a; });
+    const frost = park ? frostedKinds(aniso) : null, mat = frost?.mat ?? firMaterial();
     if (frost) this.map = frost.map;
-    const mat = frost?.mat ?? firMaterial();
-    const near = frost?.near ?? [fir(9, 12, 11), fir(8, 12, 23), fir(10, 10, 37)], far = frost?.far ?? [fir(4, 6, 5)];
-    const byLot = new Map<number, TreeSpot[]>();
-    for (const t of spots) {
-      const k = Math.floor(-t.z / LOT);
-      let l = byLot.get(k);
-      if (!l) byLot.set(k, (l = []));
-      l.push(t);
+    const near = frost?.near ?? [fir(9, 12, 11), fir(8, 12, 23), fir(10, 10, 37)], add = (c: Crowd) => { this.group.add(c.mesh); return c; };
+    this.near = near.map((g) => add(new Crowd(g, mat, Math.min(n, 420), 0)));
+    if (frost) this.casts = [40, 160, 700].map((room, i) => { const a = add(new Crowd(frost.cast[0], frost.shade, room, CAST_LAYER + i)), b = add(new Crowd(frost.cast[1], frost.shade, room, CAST_LAYER + i)); return [a, a, a, b]; });
+    else {
+      // une matière d'ombre réservée aux arbres : partagée avec le reste, elle serait réexaminée à chaque dessin
+      const far = fir(6, 8, 11, true), dark = new MeshDepthMaterial({ side: DoubleSide });
+      dark.allowOverride = false;
+      this.casts = [40, 160, 900].map((room, i) => { if (i < 2) return near.map((g) => add(new Crowd(g, dark, room, CAST_LAYER + i))); const a = add(new Crowd(far, dark, room, CAST_LAYER + i)); return [a, a, a]; });
     }
-    const m = new Matrix4(), q = new Quaternion(), up = new Vector3(0, 1, 0), p = new Vector3(), sc = new Vector3();
-    const fill = (mesh: InstancedMesh, list: TreeSpot[]) => {
-      list.forEach((t, i) => mesh.setMatrixAt(i, m.compose(p.set(t.x, t.y, t.z), q.setFromAxisAngle(up, t.a), sc.set(t.w, t.h, t.w))));
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      mesh.matrixAutoUpdate = false;
-      this.group.add(mesh);
-      return mesh;
-    };
-    /** la même forme, vue seulement par le soleil : son ombre suit la découpe des rameaux */
-    const cutout = (g: BufferGeometry, l: TreeSpot[], edge: boolean) => {
-      const o = fill(new InstancedMesh(g, frost!.shade, l.length), l);
-      o.layers.set(SHADE_LAYER); if (edge) o.layers.enable(CAST_LAYER);
-      return o;
-    };
-    for (const [k, all] of byLot) {
-      const lot: Lot = { z: -(k + 0.5) * LOT, near: [], far: [], cast: [], back: [], dim: [] }, list = frost ? all.filter((t) => t.deep < EDGE) : all;
-      if (frost) {
-        // l'arrière-plan : une seule forme simple, ni détail, ni reflet, ni ombre mobile
-        const deep = all.filter((t) => t.deep >= EDGE);
-        if (deep.length) { lot.back.push(fill(new InstancedMesh(far[0], mat, deep.length), deep)); lot.cast.push(cutout(frost.cast[0], deep, false)); }
-        const firs = all.filter((t) => t.kind < 3);
-        if (firs.length) lot.dim.push(fill(new InstancedMesh(frost.dim, mat, firs.length), firs));
-        for (const [g, l] of [[frost.cast[0], list.filter((t) => t.kind < 3)], [frost.cast[1], list.filter((t) => t.kind === 3)]] as const) if (l.length) lot.cast.push(cutout(g, l, true));
+    this.cards = new Cards(renderer, frost
+      ? {
+        kinds: near, uniforms: { uBough: { value: frost.map } }, vertPars: 'attribute vec2 aLeaf; varying vec2 vLeaf; varying vec2 vBough; varying float vTint;', vertMain: 'vLeaf = aLeaf; vBough = uv; vTint = .5;',
+        fragPars: 'uniform sampler2D uBough; varying vec2 vLeaf; varying vec2 vBough; varying float vTint;', color: FROST_COLOR, after: FROST_GLOW('0.'),
       }
-      near.forEach((g, kind) => {
-        const l = list.filter((t) => t.kind === kind);
-        if (!l.length) return;
-        const o = fill(new InstancedMesh(g, mat, l.length), l);
-        lot.near.push(frost ? o : castsNear(o));
-      });
-      far.forEach((g, kind) => {
-        const l = far.length > 1 ? list.filter((t) => t.kind === kind) : list;
-        if (!l.length) return;
-        const o = reflects(fill(new InstancedMesh(g, mat, l.length), l));
-        o.userData.bare = kind === 3;
-        // l'ombre d'un arbre givré vient toujours de sa forme simple : à cette finesse, la différence ne se voit pas
-        lot.far.push(frost ? o : castsNear(castsShade(o)));
-      });
-      this.lots.push(lot);
-    }
+      : { kinds: near, uniforms: {}, vertPars: 'attribute vec3 color; varying vec3 vInk;', vertMain: 'vInk = color;', fragPars: 'varying vec3 vInk;', color: 'diffuseColor = vec4(vInk, 1.);', after: FIR_GLOW('diffuseColor') },
+    { spot: this.spot, form: this.form, count: n }, tall);
+    this.cards.mirror.layers.set(MIRROR_LAYER);
+    // dans un reflet grand comme une main, la forêt lointaine ne se voit pas
+    this.cards.mirrored = 75;
+    this.group.add(this.cards.main, this.cards.mirror);
   }
 
-  dispose() { this.map?.dispose(); }
-
-  /** Pendant le calcul des ombres fixes, tous les arbres simplifiés doivent être là. */
-  showAllFar() {
-    for (const l of this.lots) { for (const f of [...l.far, ...l.back, ...l.cast]) f.visible = true; for (const n of [...l.near, ...l.dim]) n.visible = false; }
+  /** Toute la forêt, le temps de calculer les ombres fixes. */
+  shadows() {
+    const g = new Group(), kinds = this.park ? [this.casts[2][0], this.casts[2][3]] : [this.casts[2][0]];
+    for (const [k, c] of kinds.entries()) {
+      const all = new Crowd(c.mesh.geometry, c.mesh.material as Material, this.count, SHADE_LAYER);
+      all.begin();
+      for (let i = 0; i < this.count; i++) if (!this.park || (this.form[i * 3 + 2] === 3) === (k === 1)) this.give(all, i);
+      all.end(); g.add(all.mesh);
+    }
+    return g;
   }
 
-  /** @param close part de la distance de détail à garder : 0 = tous les arbres en forme simple */
-  update(camZ: number, close = 1) {
-    for (const l of this.lots) {
-      const d = Math.abs(l.z - camZ) - LOT / 2, near = close > 0 && d < this.nearRange * close, behind = l.z - camZ > LOT, dim = l.dim.length > 0 && d > DIM;
-      for (const f of l.far) {
-        f.visible = !behind && (!dim || f.userData.bare);
-        // de près, l'arbre simplifié ne sert plus que dans les reflets
-        for (const k of l.cast.length ? [0] : [0, CAST_LAYER]) if (near) f.layers.disable(k); else f.layers.enable(k);
-      }
-      for (const n of l.near) n.visible = near && !behind;
-      for (const c of l.cast) c.visible = !behind && d < 160;
-      for (const b of l.back) b.visible = !behind && !dim;
-      for (const b of l.dim) b.visible = !behind && dim;
-      // dans un reflet grand comme une main, la forêt lointaine ne se voit pas
-      if (l.cast.length) for (const f of l.far) if (d < 45) reflects(f); else f.layers.disable(MIRROR_LAYER);
+  dispose() { this.map?.dispose(); this.cards.dispose(); this.group.traverse((o) => { if (o instanceof InstancedMesh) o.dispose(); }); }
+
+  private give(c: Crowd, i: number) { const { spot: p, form: f } = this; c.put(i, p[i * 4], p[i * 4 + 1], p[i * 4 + 2], f[i * 3], f[i * 3 + 1], this.yaw[i]); }
+  /** Premier arbre à `s` mètres ou plus : ils sont rangés du haut vers le bas. */
+  private first(s: number) {
+    let a = 0, b = this.count;
+    while (a < b) { const m = (a + b) >> 1; if (-this.spot[m * 4 + 2] < s) a = m + 1; else b = m; }
+    return a;
+  }
+
+  /** @param range distance jusqu'à laquelle un arbre est dessiné en entier */
+  update(cam: PerspectiveCamera, range: number) {
+    const { spot: p, form: f, near, whole, yaw, frustum, ball } = this, cx = cam.position.x, cz = cam.position.z, r2 = range * range;
+    frustum.setFromProjectionMatrix(this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (const c of near) c.begin();
+    for (let i = this.first(-cz - range - 40), end = this.first(-cz + range + 40); i < end; i++) {
+      const o = i * 4, dx = cx - p[o], dz = cz - p[o + 2];
+      if (dx * dx + dz * dz >= r2) { whole[i] = 0; continue; }
+      if (!whole[i]) { whole[i] = 1; const az = Math.atan2(dx, dz); yaw[i] = az - Math.floor((az - p[o + 3]) / SECTOR + 0.5) * SECTOR; }
+      const h = f[i * 3 + 1];
+      ball.center.set(p[o], p[o + 1] + h * 0.5, p[o + 2]); ball.radius = h * 0.56;
+      if (frustum.intersectsSphere(ball)) this.give(near[f[i * 3 + 2]], i);
     }
+    for (const c of near) c.end();
+    this.cards.near = range;
+  }
+
+  /** Choisit les arbres dont l'ombre tombe dans une cascade. @param half demi-côté de la cascade, en mètres */
+  cast(level: number, sun: OrthographicCamera, at: Vector3, half: number) {
+    const crowds = this.casts[level], { spot: p, form: f, l } = this, reach = half * 1.3 + 50;
+    for (const c of crowds) c.begin();
+    // une foule partagée n'est vidée qu'une fois : `begin` ne fait que revenir au début
+    for (let i = this.first(-at.z - reach), end = this.first(-at.z + reach); i < end; i++) {
+      if (this.park && this.deep[i] > EDGE) continue;
+      const o = i * 4, h = f[i * 3 + 1];
+      l.set(p[o], p[o + 1] + h * 0.5, p[o + 2]).applyMatrix4(sun.matrixWorldInverse);
+      if (Math.abs(l.x) < half + h * 0.56 && Math.abs(l.y) < half + h * 0.56) this.give(crowds[f[i * 3 + 2]], i);
+    }
+    for (const c of crowds) c.end();
   }
 }
 
@@ -165,14 +228,6 @@ function firMaterial() {
     shade: 0.3, taps: 2,
     // translucidité : à contre-jour, le soleil traverse les aiguilles (vert doré) et un peu la neige des branches (rose)
     fragPars: 'uniform vec3 uLight, uLightCol;',
-    after: /* glsl */ `
-      {
-        vec3 l = normalize((viewMatrix * vec4(uLight, 0.)).xyz);
-        float through = pow(clamp(dot(geometryViewDir, -normalize(l + normal * .45)), 0., 1.), 3.);
-        float snowy = smoothstep(.16, .6, vColor.g), wood = step(vColor.b, vColor.r);
-        // l'autre face de la branche est éclairée même quand celle-ci est à l'ombre de sa propre épaisseur
-        float reach = mix(.35, 1., sunLit) * (1. - wood);
-        outgoingLight += uLightCol * through * reach * mix(vec3(.026, .052, .014), vec3(.034, .018, .015), snowy);
-      }`,
+    after: FIR_GLOW('vColor'),
   });
 }

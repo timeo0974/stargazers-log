@@ -9,14 +9,14 @@ import { weathered } from './atmosphere.ts';
 const CELL = 512, CELLS = 3;
 
 /** Planche de 3 rameaux : conifère dense, conifère clairsemé, ramille nue givrée. Rouge = blancheur, alpha = découpe. */
+const GREYS = Array.from({ length: 256 }, (_, k) => `rgb(${k},${k},${k})`);
 function boughs(aniso: number) {
   const W = CELL * CELLS, H = CELL, c = document.createElement('canvas'), r = rng(4);
   c.width = W; c.height = H;
   const g = c.getContext('2d', { willReadFrequently: true })!;
   g.lineCap = 'round';
   const line = (x0: number, y0: number, x1: number, y1: number, w: number, v: number) => {
-    const k = Math.round(255 * Math.min(1, Math.max(0, v)));
-    g.strokeStyle = `rgb(${k},${k},${k})`; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    g.strokeStyle = GREYS[Math.round(255 * Math.min(1, Math.max(0, v)))]; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
   };
   for (let cell = 0; cell < 2; cell++) {
     const ox = CELL * cell + CELL / 2, thin = cell === 1;
@@ -65,30 +65,32 @@ function boughs(aniso: number) {
   // Réductions faites à la main : la couleur ne bave pas dans les trous, et la densité du feuillage reste la même de loin
   let w = W, h = H, v = new Float32Array(W * H), a = new Float32Array(W * H);
   for (let i = 0; i < v.length; i++) { a[i] = src[i * 4 + 3] / 255; v[i] = src[i * 4] / 255; }
-  const cover = (m: Float32Array, k: number, cw: number, ch: number, cell: number) => {
-    let n = 0; const x0 = Math.floor((cell * cw) / CELLS), x1 = Math.floor(((cell + 1) * cw) / CELLS);
-    for (let y = 0; y < ch; y++) for (let x = x0; x < x1; x++) if (m[y * cw + x] * k > 0.5) n++;
-    return n / Math.max(1, (x1 - x0) * ch);
+  /** combien de pixels d'une case pour chaque opacité */
+  const STEPS = 1024, tally = new Uint32Array(STEPS + 1);
+  const count = (m: Float32Array, cw: number, ch: number, cell: number) => {
+    tally.fill(0); const x0 = Math.floor((cell * cw) / CELLS), x1 = Math.floor(((cell + 1) * cw) / CELLS);
+    for (let y = 0; y < ch; y++) for (let x = x0; x < x1; x++) tally[(m[y * cw + x] * STEPS) | 0]++;
+    return Math.max(1, (x1 - x0) * ch);
   };
-  const want = [0, 1, 2].map((k) => cover(a, 1, W, H, k));
+  const want = [0, 1, 2].map((k) => { const all = count(a, W, H, k); let n = 0; for (let i = STEPS / 2 + 1; i <= STEPS; i++) n += tally[i]; return n / all; });
   for (;;) {
     const data = new Uint8Array(w * h * 4), gain = want.map((c, k) => {
       if (w === W) return 1;
-      let lo = 0.5, hi = 6;
-      for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; if (cover(a, m, w, h, k) < c) lo = m; else hi = m; }
-      return hi;
+      const all = count(a, w, h, k);
+      let n = 0, i = STEPS;
+      while (i > STEPS / 12 && n + tally[i] < c * all) n += tally[i--];
+      return Math.min(6, Math.max(0.5, (0.5 * STEPS) / i));
     });
-    for (let i = 0; i < w * h; i++) {
-      const k = Math.min(CELLS - 1, Math.floor(((i % w) / w) * CELLS));
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
       // les trous portent la couleur du feuillage : jamais de liseré noir
-      data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = Math.round(255 * (a[i] > 0.02 ? v[i] : 0.6)); data[i * 4 + 3] = Math.round(255 * Math.min(1, a[i] * gain[k]));
+      data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = Math.round(255 * (a[i] > 0.02 ? v[i] : 0.6)); data[i * 4 + 3] = Math.round(255 * Math.min(1, a[i] * gain[Math.floor((x * CELLS) / w)]));
     }
     mips.push({ data, width: w, height: h });
     if (w === 1 && h === 1) break;
-    const nw = Math.max(1, w >> 1), nh = Math.max(1, h >> 1), nv = new Float32Array(nw * nh), na = new Float32Array(nw * nh);
+    const nw = Math.max(1, w >> 1), nh = Math.max(1, h >> 1), nv = new Float32Array(nw * nh), na = new Float32Array(nw * nh), across = Math.max(1, Math.round(w / nw));
     for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
       let sa = 0, sv = 0, n = 0;
-      for (let j = 0; j < Math.max(1, Math.round(h / nh)); j++) for (let i = 0; i < Math.max(1, Math.round(w / nw)); i++) { const q = Math.min(h - 1, y * (h > 1 ? 2 : 1) + j) * w + Math.min(w - 1, x * (w > 1 ? 2 : 1) + i); sa += a[q]; sv += v[q] * a[q]; n++; }
+      for (let j = 0; j < (h > 1 ? 2 : 1); j++) for (let i = 0; i < across; i++) { const q = (y * (h > 1 ? 2 : 1) + j) * w + Math.min(w - 1, x * (w > 1 ? 2 : 1) + i); sa += a[q]; sv += v[q] * a[q]; n++; }
       na[y * nw + x] = sa / n; nv[y * nw + x] = sa > 0 ? sv / sa : 0.6;
     }
     v = nv; a = na; w = nw; h = nh;
@@ -172,36 +174,39 @@ function bareTree(seed: number, far = false) {
   return s.build();
 }
 
+/** Couleur du givre et de l'écorce. Écrit `diffuseColor` ; la fiche plate des arbres lointains se sert du même calcul. */
+export const FROST_COLOR = /* glsl */ `
+  {
+    vec4 b = texture2D(uBough, vBough);
+    float frost = smoothstep(.08, .95, b.r) * vLeaf.x;
+    vec3 leaf = mix(vec3(.13, .2, .3), vec3(.8, .87, .97), clamp(frost * (.92 + .16 * vTint), 0., 1.));
+    // écorce : sombre, plaquée de neige du côté du vent
+    float h = fract(sin(dot(floor(vWPos * vec3(9., 5., 9.)), vec3(12.9, 78.2, 37.7))) * 43758.5);
+    vec3 wood = mix(vec3(.075, .065, .07), vec3(.62, .7, .82), max(step(.8, h), 1. - vLeaf.x));
+    diffuseColor = vec4(mix(leaf, wood, vLeaf.y), max(b.a, vLeaf.y));
+  }`;
+/** lumière du soleil à travers le givre, à contre-jour. `bark` : part de bois */
+export const FROST_GLOW = (bark: string) => /* glsl */ `
+  {
+    vec3 l = normalize((viewMatrix * vec4(uLight, 0.)).xyz);
+    float through = pow(clamp(dot(geometryViewDir, -normalize(l + normal * .4)), 0., 1.), 3.);
+    outgoingLight += uLightCol * through * mix(.3, 1., sunLit) * (1. - ${bark}) * vec3(.05, .056, .066);
+  }`;
+
 export function frostedKinds(aniso: number) {
   const map = boughs(aniso);
-  const pars = 'uniform sampler2D uBough; uniform vec3 uLight, uLightCol; varying vec2 vLeaf; varying vec2 vBough; varying float vTint;';
   const mat = weathered(new MeshStandardMaterial({ roughness: 0.95, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: true }), {
     shade: 0.3, taps: 2, uniforms: { uBough: { value: map } },
     vertPars: 'attribute vec2 aLeaf; varying vec2 vLeaf; varying vec2 vBough; varying float vTint;',
     vertMain: 'vLeaf = aLeaf; vBough = uv; vTint = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);',
-    fragPars: pars,
-    color: /* glsl */ `
-      {
-        vec4 b = texture2D(uBough, vBough);
-        float frost = smoothstep(.08, .95, b.r) * vLeaf.x;
-        vec3 leaf = mix(vec3(.13, .2, .3), vec3(.8, .87, .97), clamp(frost * (.92 + .16 * vTint), 0., 1.));
-        // écorce : sombre, plaquée de neige du côté du vent
-        float h = fract(sin(dot(floor(vWPos * vec3(9., 5., 9.)), vec3(12.9, 78.2, 37.7))) * 43758.5);
-        vec3 wood = mix(vec3(.075, .065, .07), vec3(.62, .7, .82), max(step(.8, h), 1. - vLeaf.x));
-        diffuseColor = vec4(mix(leaf, wood, vLeaf.y), max(b.a, vLeaf.y));
-      }`,
+    fragPars: 'uniform sampler2D uBough; uniform vec3 uLight, uLightCol; varying vec2 vLeaf; varying vec2 vBough; varying float vTint;',
+    color: FROST_COLOR,
     // les deux faces d'un rameau gardent la même normale : le givre se lit comme un volume
     normal: 'normal = normalize(vNormal);',
-    after: /* glsl */ `
-      {
-        vec3 l = normalize((viewMatrix * vec4(uLight, 0.)).xyz);
-        float through = pow(clamp(dot(geometryViewDir, -normalize(l + normal * .4)), 0., 1.), 3.);
-        outgoingLight += uLightCol * through * mix(.3, 1., sunLit) * (1. - vLeaf.y) * vec3(.05, .056, .066);
-      }`,
+    after: FROST_GLOW('vLeaf.y'),
   });
   // les ombres suivent la découpe des rameaux
   const shade = new MeshDepthMaterial({ map, alphaTest: 0.42, side: DoubleSide, depthPacking: RGBADepthPacking });
   shade.allowOverride = false;
-  return { near: [spruce(11, 1), spruce(23, 0.8), spruce(37, 1.12), bareTree(5)], far: [spruce(11, 1, true), spruce(23, 0.8, true), spruce(37, 1.12, true), bareTree(5, true)], cast: [spruce(11, 1.05, true, 6), bareTree(5, true)], dim: spruce(11, 1.06, true, 7), mat, shade, map };
+  return { near: [spruce(11, 1), spruce(23, 0.8), spruce(37, 1.12), bareTree(5)], cast: [spruce(11, 1.05, true, 6), bareTree(5, true)], mat, shade, map };
 }
-

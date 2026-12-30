@@ -5,7 +5,7 @@ import { rad, rng } from '../src/course/maths.ts';
 import { CARVE, DRAG, DT, G, GLIDE } from '../src/physics/constants.ts';
 import { GROOMED } from '../src/course/surface.ts';
 import { noControls, SkierSim, type JumpInfo } from '../src/physics/skier.ts';
-import { columns, rows } from '../src/render/terrain.ts';
+import { columns, rows } from '../src/render/relief.ts';
 import { pilots, type Pilot } from '../tools/tune.ts';
 
 function run(pilot: Pilot, seconds = 120, each?: (k: SkierSim) => void) {

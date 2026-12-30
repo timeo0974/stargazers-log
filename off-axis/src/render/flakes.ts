@@ -10,6 +10,7 @@ export class Flakes {
   readonly mesh: Mesh;
   private readonly speed = new Vector3();
   private readonly last = new Vector3();
+  private readonly now = new Vector3();
   private fresh = true;
   readonly uniforms = { ...air, uMove: { value: new Vector3() }, uDrift: { value: new Vector3() }, uAspect: { value: 1 } };
 
@@ -62,8 +63,7 @@ export class Flakes {
   update(cam: Vector3, dt: number, aspect: number) {
     if (this.fresh) { this.last.copy(cam); this.speed.set(0, 0, 0); this.fresh = false; }
     if (dt > 0) {
-      const v = new Vector3().subVectors(cam, this.last).divideScalar(dt);
-      this.speed.lerp(v, 1 - Math.exp(-dt / 0.08));
+      this.speed.lerp(this.now.subVectors(cam, this.last).divideScalar(dt), 1 - Math.exp(-dt / 0.08));
     }
     this.last.copy(cam);
     this.uniforms.uAspect.value = aspect;

@@ -1,11 +1,10 @@
 import {
-  AdditiveBlending, BackSide, BoxGeometry, BufferGeometry, Color, CustomBlending, CylinderGeometry, Data3DTexture, DoubleSide, Group, LinearFilter, Mesh, MeshStandardMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, RedFormat, RepeatWrapping, Scene, ShaderMaterial, Vector3, type PerspectiveCamera, type Texture,
+  AdditiveBlending, BackSide, BoxGeometry, Color, CustomBlending, CylinderGeometry, Data3DTexture, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Matrix4, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, RedFormat, RepeatWrapping, Scene, ShaderMaterial, Vector2, Vector3, type PerspectiveCamera, type Texture,
 } from 'three';
 import type { Course } from '../course/course.ts';
 import { rng } from '../course/maths.ts';
-import { air, AIR_FRAG, weathered } from './atmosphere.ts';
-import { castsNear } from './cascades.ts';
-import { merge } from './park.ts';
+import { air, AIR_FRAG } from './atmosphere.ts';
+import type { Look, Solids } from './solid.ts';
 
 /** Bruit 3D qui se répète, pour la matière de la fumée. */
 function cloud(n = 40) {
@@ -79,7 +78,8 @@ void main() {
 }`;
 
 const FLAME_FRAG = /* glsl */ `
-varying vec2 vUv; uniform float uTime; uniform float uSeed;
+varying vec2 vUv; varying float vSeed; uniform float uTime;
+#define uSeed vSeed
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 void main() {
@@ -97,7 +97,8 @@ void main() {
 
 /** Air chaud : décalage de l'image derrière, écrit dans une cible à part (rouge, vert = déplacement). */
 const HAZE_FRAG = /* glsl */ `
-varying vec2 vUv; varying float vDist; uniform float uTime, uSeed;
+varying vec2 vUv; varying float vDist, vSeed; uniform float uTime;
+#define uSeed vSeed
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 void main() {
@@ -106,73 +107,65 @@ void main() {
   float m = smoothstep(0., .1, vUv.y) * pow(1. - vUv.y, 1.3) * smoothstep(1., .35, abs(vUv.x * 2. - 1.));
   gl_FragColor = vec4(d * m * .055 / max(vDist, 2.), 0., 0.);
 }`;
-/** panneau vertical toujours tourné vers la caméra */
+/** panneaux verticaux toujours tournés vers la caméra : tous les feux de la piste en un seul appel */
 const STAND_VERT = /* glsl */ `
-varying vec2 vUv; varying float vDist; uniform vec3 uAt; uniform vec2 uSize;
+attribute vec4 aAt; attribute vec4 aStand; uniform float uFar;
+varying vec2 vUv; varying float vDist, vSeed;
 void main() {
-  vUv = uv;
-  vec3 f = uAt - cameraPosition; vDist = length(f); f.y = 0.; f = normalize(f);
-  vec3 w = uAt + vec3(-f.z, 0., f.x) * position.x * uSize.x + vec3(0., (position.y + .5) * uSize.y, 0.);
-  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);
+  // aAt : pied et graine ; aStand : largeur, hauteur, décalage vertical
+  vUv = uv; vSeed = aAt.w;
+  vec3 f = aAt.xyz - cameraPosition; vDist = length(f); f.y = 0.; f = normalize(f);
+  vec3 w = aAt.xyz + vec3(-f.z, 0., f.x) * position.x * aStand.x + vec3(0., aStand.z + (position.y + .5) * aStand.y, 0.);
+  gl_Position = vDist > uFar ? vec4(2., 2., 2., 1.) : projectionMatrix * viewMatrix * vec4(w, 1.);
 }`;
+/** au-delà, l'air qui tremble ne se voit plus */
+const SHIMMER = 70;
 
-interface Source { smoke: Mesh<BoxGeometry, ShaderMaterial>; haze: Mesh | null; at: Vector3 }
+interface Source { smoke: Mesh<BoxGeometry, ShaderMaterial>; at: Vector3; flame: readonly [number, number]; seed: number }
 
 /**
  * Braseros (flamme, fumée grise, air qui tremble) et fumigènes safran de part et d'autre de chaque kicker.
  * Fumée et air chaud vivent dans leurs propres scènes : la passe finale les dessine à part.
  */
 export class Fires {
-  /** objets solides et flammes, à ajouter à la scène principale */
+  /** flammes, à ajouter à la scène principale */
   readonly group = new Group();
   readonly smoke = new Scene();
   readonly haze = new Scene();
-  readonly shared = { uDepth: { value: null as Texture | null }, uInv: { value: null as unknown }, uRes: { value: null as unknown }, uSteps: { value: 20 } };
+  readonly shared = { uDepth: { value: null as Texture | null }, uInv: { value: new Matrix4() }, uRes: { value: new Vector2() }, uSteps: { value: 20 } };
+  /** air qui tremble dans l'image */
+  hazy = false;
   private readonly list: Source[] = [];
 
-  constructor(course: Course) {
-    const { centerX, height, kickerHalf } = course;
-    const noise = cloud(), iron = weathered(new MeshStandardMaterial({ color: 0x23252e, roughness: 0.62, metalness: 0.4 }), { shade: 0.3, taps: 2 });
-    const tubeMat = weathered(new MeshStandardMaterial({ color: 0xd9551a, roughness: 0.6 }), { shade: 0.3, taps: 2 });
-    const plane = new PlaneGeometry(1, 1), wind = [0.2, 0.06];
+  constructor(course: Course, solids: Solids) {
+    // feux et fumigènes vont avec le lever de soleil de Big Air, pas avec un park en plein jour
+    if (course.id !== 'bigair') return;
+    const { centerX, height, kickerHalf } = course, noise = cloud(), wind = [0.2, 0.06];
+    const iron: Look = { color: new Color(0x23252e), rough: 0.62, metal: 0.4 }, orange: Look = { color: new Color(0xd9551a), rough: 0.6 };
     let seed = 0;
-    const add = (x: number, z: number, o: { top: number; h: number; r: number; wide: number; dens: number; tint: Color; glow: Color; flame: [number, number] | null; lean: number }) => {
+    const add = (x: number, z: number, o: { top: number; h: number; r: number; wide: number; dens: number; tint: Color; glow: Color; flame: [number, number]; lean: number }) => {
       seed += 1.618;
       const y = height(x, z), at = new Vector3(x, y + o.top, z);
       const side = o.lean, wx = wind[0] * side, wz = wind[1];
       const reach = o.r + o.wide * o.h + 0.6, lo = new Vector3(at.x - reach + Math.min(0, wx * o.h), at.y, at.z - reach + Math.min(0, wz * o.h)), hi = new Vector3(at.x + reach + Math.max(0, wx * o.h), at.y + o.h, at.z + reach + Math.max(0, wz * o.h));
-      const m = new Mesh(new BoxGeometry(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z).translate((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2), new ShaderMaterial({
+      const smoke = new Mesh(new BoxGeometry(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z).translate((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2), new ShaderMaterial({
         vertexShader: SMOKE_VERT, fragmentShader: SMOKE_FRAG, side: BackSide, depthTest: false, depthWrite: false, transparent: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
         uniforms: { ...air, ...this.shared, uNoise: { value: noise }, uBase: { value: at }, uLo: { value: lo }, uHi: { value: hi }, uTint: { value: o.tint }, uGlow: { value: o.glow }, uShape: { value: [o.h, o.r, o.wide, o.dens] }, uWind: { value: [wx, wz] }, uSeed: { value: seed } },
       }));
-      this.smoke.add(m);
-      let haze: Mesh | null = null;
-      if (o.flame) {
-        const mk = (frag: string, w: number, h: number, dy: number, more: object) => {
-          const q = new Mesh(plane, new ShaderMaterial({ vertexShader: STAND_VERT, fragmentShader: frag, side: DoubleSide, transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { ...air, uAt: { value: at.clone().setY(at.y + dy) }, uSize: { value: [w, h] }, uSeed: { value: seed } }, ...more }));
-          q.frustumCulled = false; q.renderOrder = 4;
-          return q;
-        };
-        this.group.add(mk(FLAME_FRAG, o.flame[0], o.flame[1], -0.08, {}));
-        haze = mk(HAZE_FRAG, o.flame[0] * 2.6, o.flame[1] * 4.2, 0, { depthTest: false });
-        this.haze.add(haze);
-      }
-      this.list.push({ smoke: m, haze, at });
+      this.smoke.add(smoke);
+      this.list.push({ smoke, at, flame: o.flame, seed });
     };
-    // un objet par foyer et par matière, pas un par barreau
-    const parts = new Map<MeshStandardMaterial, BufferGeometry[]>();
-    const solid = (g: BufferGeometry, k: MeshStandardMaterial) => { parts.set(k, [...(parts.get(k) ?? []), g]); };
-    const settle = () => { for (const [k, list] of parts) { const m = new Mesh(merge(list), k); m.matrixAutoUpdate = false; this.group.add(castsNear(m)); } parts.clear(); };
     const brazier = (x: number, z: number, lean: number) => {
-      const y = height(x, z);
-      solid(new CylinderGeometry(0.42, 0.27, 0.42, 14, 1, true).translate(x, y + 0.82, z), iron);
-      solid(new CylinderGeometry(0.28, 0.28, 0.05, 14).translate(x, y + 0.64, z), iron);
-      for (let i = 0; i < 3; i++) solid(new CylinderGeometry(0.025, 0.025, 0.85, 5).rotateX(0.24).translate(0, 0.33, 0.28).rotateY((i / 3) * Math.PI * 2).translate(x, y, z), iron);
-      settle();
+      const y = height(x, z), bowl = () => new CylinderGeometry(0.42, 0.27, 0.42, 14, 1, true).translate(x, y + 0.82, z), inside = bowl();
+      // l'intérieur du panier se voit aussi : la même tôle, retournée
+      const idx = inside.index!, nor = inside.getAttribute('normal');
+      for (let i = 0; i < idx.count; i += 3) { const a = idx.getX(i); idx.setX(i, idx.getX(i + 1)); idx.setX(i + 1, a); }
+      for (let i = 0; i < nor.count; i++) nor.setXYZ(i, -nor.getX(i), -nor.getY(i), -nor.getZ(i));
+      solids.add(bowl(), iron); solids.add(inside, iron);
+      solids.add(new CylinderGeometry(0.28, 0.28, 0.05, 14).translate(x, y + 0.64, z), iron);
+      for (let i = 0; i < 3; i++) solids.add(new CylinderGeometry(0.025, 0.025, 0.85, 5).rotateX(0.24).translate(0, 0.33, 0.28).rotateY((i / 3) * Math.PI * 2).translate(x, y, z), iron);
       add(x, z, { top: 1.15, h: 9, r: 0.34, wide: 0.24, dens: 2.6, tint: new Color(0.62, 0.62, 0.68), glow: new Color(0.9, 0.26, 0.05), flame: [0.95, 1.25], lean });
     };
-    // feux et fumigènes vont avec le lever de soleil de Big Air, pas avec un park en plein jour
-    if (course.id !== 'bigair') return;
     for (const k of [-1, 1]) {
       brazier(k * 4.6, -3.4, k);
       brazier(centerX(course.finish) + k * 15, -(course.finish + 4), k);
@@ -181,24 +174,35 @@ export class Fires {
     course.kickers.forEach((q) => {
       for (const k of [-1, 1]) {
         const s = q.lip - 5, x = centerX(s) + k * (kickerHalf(q, s) + 5.6), y = height(x, -s);
-        solid(new CylinderGeometry(0.035, 0.035, 1.3, 7).translate(x, y + 0.45, -s), tubeMat);
-        settle();
+        solids.add(new CylinderGeometry(0.035, 0.035, 1.3, 7).translate(x, y + 0.45, -s), orange);
         add(x, -s, { top: 1.05, h: 19, r: 0.4, wide: 0.36, dens: 2.4, tint: new Color(1.25, 0.5, 0.12), glow: new Color(5, 1.1, 0.12), flame: [0.28, 0.42], lean: k });
       }
     });
+    const stand = (frag: string, w: number, h: number, dy: number, far: number, more: object) => {
+      const g = new InstancedBufferGeometry(), plane = new PlaneGeometry(1, 1);
+      g.setAttribute('position', plane.getAttribute('position')); g.setAttribute('uv', plane.getAttribute('uv')); g.setIndex(plane.index);
+      g.setAttribute('aAt', new InstancedBufferAttribute(Float32Array.from(this.list.flatMap((l) => [l.at.x, l.at.y, l.at.z, l.seed])), 4));
+      g.setAttribute('aStand', new InstancedBufferAttribute(Float32Array.from(this.list.flatMap((l) => [l.flame[0] * w, l.flame[1] * h, dy, 0])), 4));
+      g.instanceCount = this.list.length;
+      const m = new Mesh(g, new ShaderMaterial({ vertexShader: STAND_VERT, fragmentShader: frag, side: DoubleSide, forceSinglePass: true, transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { ...air, uFar: { value: far } }, ...more }));
+      m.frustumCulled = false; m.renderOrder = 4;
+      return m;
+    };
+    this.group.add(stand(FLAME_FRAG, 1, 1, -0.08, 600, {}));
+    this.haze.add(stand(HAZE_FRAG, 2.6, 4.2, 0, SHIMMER, { depthTest: false }));
   }
 
   /** N'anime que les foyers proches. Renvoie vrai s'il y a de la fumée à dessiner. */
   update(cam: PerspectiveCamera, range = 190) {
     let any = false;
+    this.hazy = false;
     for (const s of this.list) {
       const d = s.at.distanceTo(cam.position), near = d < range && s.at.z - cam.position.z < 14;
       s.smoke.visible = near;
       s.smoke.renderOrder = -d;
-      if (s.haze) s.haze.visible = near && d < 70;
-      any ||= near;
+      if (near) any = true;
+      if (near && d < SHIMMER) this.hazy = true;
     }
     return any;
   }
-  get hazy() { return this.list.some((s) => s.haze?.visible); }
 }

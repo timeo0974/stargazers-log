@@ -1,50 +1,10 @@
-import { BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshStandardMaterial, Sphere, Vector3, Vector4, type Texture } from 'three';
-import { GROOMED } from '../course/surface.ts';
+import { Box3, BufferAttribute, BufferGeometry, Color, Frustum, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3, Vector4, type PerspectiveCamera, type Texture } from 'three';
 import type { Course } from '../course/course.ts';
 import { GROUND_UV, weathered } from './atmosphere.ts';
-import { reflects } from './mirror.ts';
+import { MIRROR_LAYER } from './mirror.ts';
+import { buildRelief, DETAIL, MIRRORED, type Relief } from './relief.ts';
 import { castsShade, RELIEF_LAYER } from './shade.ts';
 import { CORDUROY, corduroy, oldTracks, powder } from './textures.ts';
-import { smooth } from '../course/maths.ts';
-
-/** Colonnes du maillage, en décalage latéral par rapport à l'axe de la piste. Serrées là où l'on skie. */
-export function columns(course: Course): number[] {
-  const right: number[] = [];
-  if (course.id === 'snowpark') {
-    // serrées sur les flancs taillés des kickers, à 4,5 m de part et d'autre de l'axe
-    for (let u = 0.2; u < 15; u += (u > 0.5 && u < 3.7) || (u > 6 && u < 9.4) ? 0.25 : 0.5) right.push(u);
-    for (let u = right.at(-1)! + 0.7, d = 0.7; u < 330; u += d, d = Math.min(d * 1.14, 40)) right.push(u);
-    return [...right.map((u) => -u).reverse(), ...right];
-  }
-  for (let u = 0.5; u < 9.6; u += 1) right.push(u);
-  for (let u = 10.1; u < 26; u += 0.6) right.push(u);
-  for (let u = 26.5; u < 42; u += 1.1) right.push(u);
-  for (let u = 42, d = 1.8; u < 330; u += d, d *= 1.17) right.push(u);
-  return [...right.map((u) => -u).reverse(), ...right];
-}
-
-/** Lignes du maillage. Chaque lip a deux rangées au même endroit : l'arête reste vive des deux côtés. */
-export function rows({ id, kickers, sMin, sMax }: Course): number[] {
-  const out: number[] = [];
-  const wall = id === 'snowpark' ? 0.55 : 1.7, lips = [...new Set(kickers.map((k) => k.lip))], fixed = lips.flatMap((l) => [l, l + 1e-3, l + wall]);
-  const kick = (s: number) => kickers.some((k) => s > k.lip - k.run - 2 && s < k.lip + 6);
-  for (let s = sMin; s <= sMax; s += kick(s) ? 0.5 : 1) out.push(s);
-  const near = out.filter((s) => !fixed.some((f) => Math.abs(f - s) < 0.2));
-  return [...near, ...fixed].sort((a, b) => a - b);
-}
-
-/** Neige tassée par les passages : rampes, lips, réceptions, bords de rails. 0 = damage intact, 1 = granuleux. */
-function wornAt(c: Course, u: number, s: number) {
-  if (c.id !== 'snowpark') return 0;
-  let w = 0;
-  const spot = (du: number, ds: number, ru: number, before: number, after: number) => { const a = du / ru, b = ds < 0 ? ds / before : ds / after; w = Math.max(w, 1 - smooth(0.45, 1, Math.hypot(a, b))); };
-  for (const k of c.kickers) {
-    spot(u - k.u, s - k.lip, k.half + 1.6, k.run + 5, 3.5);
-    spot(u - k.u, s - (k.lip + k.knuckle + 7), k.half + 2.2, 8, 15);
-  }
-  for (const r of c.rails) spot(c.centerX(s) + u - r.over(Math.min(Math.max(s, r.s0), r.s1)).x, s < r.s0 ? s - r.s0 : Math.max(0, s - r.s1), 2.6, 5, 9);
-  return w;
-}
 
 /** Profondeur des stries, en mètres. */
 const GROOVE = 0.03;
@@ -92,7 +52,7 @@ const COLOR = /* glsl */ `
   groomed = lines;
   #endif
   snowN = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz);
-  float carved = groomed * (1. - smoothstep(9., 17., farness));
+  float carved = groomed * (1. - smoothstep(9., 17., farness)) * uDeep;
   vec4 cord;
   if (uPom > 0. && carved > .01) {
     // relief en parallaxe : le regard descend dans les sillons au lieu de glisser sur une image plate
@@ -219,7 +179,7 @@ export function snowMaterial(course: Course, aniso: number) {
       varying vec2 vSnow; varying float vWorn; varying float vIce; float ice = 0.;
       uniform sampler2D uCord, uPowder, uGround;
       uniform vec3 uLight;
-      uniform float uPom;
+      uniform float uPom, uDeep;
       vec3 snowN = vec3(0., 1., 0.);
       float snowSelf = 1.;
       ${GROUND_UV}
@@ -248,97 +208,70 @@ export function snowMaterial(course: Course, aniso: number) {
   });
 }
 
-/**
- * Niveaux de détail de la neige. `error` = écart de hauteur toléré, en mètres, choisi pour rester sous un pixel à partir de `from`.
- * `bend` = écart toléré sur la normale, `step` = plus longue maille le long de la piste.
- */
-export const DETAIL = [{ from: 0, error: 0, bend: 0, step: 0 }, { from: 42, error: 0.03, bend: 0.03, step: 7 }, { from: 140, error: 0.11, bend: 0.08, step: 18 }, { from: 320, error: 0.32, bend: 0.16, step: 40 }] as const;
+/** La neige de la piste : un maillage par niveau de détail, tous sur les mêmes sommets. */
+export class Terrain {
+  readonly group = new Group();
+  readonly relief: Relief;
+  private readonly levels: Mesh<BufferGeometry, MeshStandardMaterial>[];
+  private readonly boxes: Box3[];
+  private readonly frustum = new Frustum();
+  private readonly vp = new Matrix4();
 
-/** Garde le moins de rangs possible : entre deux rangs gardés, tous les autres restent à moins de la tolérance de la ligne droite. */
-export function thin(n: number, at: (i: number) => number, far: (a: number, b: number, k: number, t: number) => boolean, step: number) {
-  const keep = [0];
-  for (let a = 0; a < n - 1; ) {
-    let b = a + 1;
-    while (b + 1 < n && at(b + 1) - at(a) <= step) {
-      let ok = true;
-      for (let k = a + 1; k <= b && ok; k++) ok = !far(a, b + 1, k, (at(k) - at(a)) / (at(b + 1) - at(a)));
-      if (!ok) break;
-      b++;
-    }
-    keep.push(b); a = b;
-  }
-  return keep;
-}
-
-/** Maillage de la montagne : chaque sommet est posé sur `height()`, la même fonction que la physique. */
-export function buildTerrain(course: Course, aniso: number) {
-  const { centerX, halfWidth, height, normalAt } = course;
-  const group = new Group(), cols = columns(course), all = rows(course), mat = snowMaterial(course, aniso);
-  const CHUNK = 56, under = { ...GROOMED }, n = new Vector3(), nc = cols.length;
-  const lips = course.kickers.map((k) => k.lip);
-  for (let a = 0; a < all.length - 1; a += CHUNK) {
-    const rs = all.slice(a, a + CHUNK + 1);
-    const pos = new Float32Array(rs.length * nc * 3), nor = new Float32Array(rs.length * nc * 3), snow = new Float32Array(rs.length * nc * 4);
-    let p = 0, q = 0;
-    for (const s of rs) {
-      const c = centerX(s), hw = halfWidth(s);
-      const lip = lips.includes(s);
-      for (const u of cols) {
-        const x = c + u, y = height(x, -s);
-        normalAt(x, lip ? -(s - 0.01) : -s, n);
-        pos[p] = x; pos[p + 1] = y; pos[p + 2] = -s;
-        nor[p] = n.x; nor[p + 1] = n.y; nor[p + 2] = n.z;
-        snow[q] = u; snow[q + 1] = hw; snow[q + 2] = wornAt(course, u, s); snow[q + 3] = course.surface(x, -s, under).ice;
-        p += 3; q += 4;
+  constructor(course: Course, mat: MeshStandardMaterial) {
+    const r = (this.relief = buildRelief(course));
+    const position = new BufferAttribute(r.position, 3), normal = new BufferAttribute(r.normal, 4, true), snow = new BufferAttribute(r.snow, 4), index = new BufferAttribute(r.index, 1);
+    this.levels = r.ranges.map((_, level) => {
+      const g = new BufferGeometry();
+      g.setAttribute('position', position); g.setAttribute('normal', normal); g.setAttribute('aSnow', snow); g.setIndex(index);
+      const m = new Mesh(g, mat);
+      m.frustumCulled = false;
+      if (level === MIRRORED) {
+        m.layers.set(MIRROR_LAYER);
+        // simplifiée, elle pourrait passer au-dessus de l'œil du skieur : un peu plus bas, elle reste sous lui
+        m.position.y = -0.45;
       }
-    }
-    const idx: number[] = [], ranges: Array<[number, number]> = [], nr = rs.length;
-    const quad = (r0: number, r1: number, c0: number, c1: number) => idx.push(r0 * nc + c0, r0 * nc + c1, r1 * nc + c0, r0 * nc + c1, r1 * nc + c1, r1 * nc + c0);
-    for (const { error, bend, step } of DETAIL) {
-      const start = idx.length;
-      if (!error) for (let i = 0; i < nr - 1; i++) for (let j = 0; j < nc - 1; j++) quad(i, i + 1, j, j + 1);
-      else {
-        const off = (a: number, b: number, k: number, t: number, m: (i: number) => number) => {
-          const A = m(a), B = m(b), K = m(k), mix = (v: Float32Array, c: number, n = 3) => Math.abs(v[A * n + c] + (v[B * n + c] - v[A * n + c]) * t - v[K * n + c]);
-          // hors piste, derrière la lisière, l'œil est bien moins exigeant
-          const away = Math.abs(snow[K * 4]), slack = away > 36 ? 5 : away > 17 ? 2 : 1;
-          return mix(pos, 1) > error * slack || mix(nor, 0) > bend * slack || mix(nor, 2) > bend * slack || mix(snow, 2, 4) > bend * 3 || mix(snow, 3, 4) > bend * 4;
-        };
-        const R = thin(nr, (i) => rs[i], (a, b, k, t) => { for (let j = 0; j < nc; j++) if (off(a, b, k, t, (i) => i * nc + j)) return true; return false; }, step);
-        const C = thin(nc, (j) => cols[j], (a, b, k, t) => { for (const i of R) if (off(a, b, k, t, (j) => i * nc + j)) return true; return false; }, step * 3);
-        for (let i = 0; i < R.length - 1; i++) for (let j = 0; j < C.length - 1; j++) {
-          const r0 = R[i], r1 = R[i + 1], c0 = C[j], c1 = C[j + 1], top = i === 0, low = i === R.length - 2;
-          // aux deux bouts du morceau, toutes les colonnes restent : il se raccorde sans fente à un voisin plus détaillé
-          if (!top && !low) { quad(r0, r1, c0, c1); continue; }
-          if (top) { for (let c = c0; c < c1; c++) idx.push(r0 * nc + c, r0 * nc + c + 1, r1 * nc + c0); } else idx.push(r0 * nc + c0, r0 * nc + c1, r1 * nc + c0);
-          if (low) { for (let c = c0; c < c1; c++) idx.push(r1 * nc + c + 1, r1 * nc + c, r0 * nc + c1); } else idx.push(r0 * nc + c1, r1 * nc + c1, r1 * nc + c0);
-        }
-      }
-      ranges.push([start, idx.length - start]);
-    }
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(pos, 3));
-    g.setAttribute('normal', new BufferAttribute(nor, 3));
-    g.setAttribute('aSnow', new BufferAttribute(snow, 4));
-    g.setIndex(new BufferAttribute(new Uint16Array(idx), 1));
-    g.setDrawRange(...ranges[0]);
-    g.computeBoundingSphere();
-    g.boundingSphere ??= new Sphere();
-    const m = new Mesh(g, mat);
-    m.matrixAutoUpdate = false;
-    m.layers.enable(RELIEF_LAYER);
-    m.userData = { from: rs[0], to: rs[nr - 1], ranges };
-    group.add(reflects(castsShade(m)));
+      this.group.add(m);
+      return m;
+    });
+    // le calcul des ombres fixes part du relief exact
+    castsShade(this.levels[0]).layers.enable(RELIEF_LAYER);
+    this.boxes = r.chunks.map((c) => new Box3(new Vector3(c.left, c.low, -c.to), new Vector3(c.right, c.high, -c.from)));
+    this.whole();
   }
-  return group;
-}
 
-/** Choisit le détail de chaque morceau de neige selon sa distance. @param s position de la caméra le long de la piste */
-export function detailTerrain(terrain: Group, s: number) {
-  for (const m of terrain.children as Mesh[]) {
-    const { from, to, ranges } = m.userData as { from: number; to: number; ranges: Array<[number, number]> }, d = Math.max(from - s, s - to, 0);
-    let k = DETAIL.length - 1;
-    while (k > 0 && d < DETAIL[k].from) k--;
-    m.geometry.setDrawRange(...ranges[k]);
+  private show(level: number, a: number, b: number) {
+    const s = this.relief.ranges[level], m = this.levels[level];
+    m.visible = b > a;
+    if (b > a) m.geometry.setDrawRange(s[a], s[b] - s[a]);
+  }
+  /** Toute la piste au détail le plus fin, pour les calculs faits une seule fois. */
+  whole() { const n = this.boxes.length; for (let l = 0; l < this.levels.length; l++) this.show(l, 0, l === 0 || l === MIRRORED ? n : 0); }
+  /** Les morceaux du niveau le plus fin, un par un. */
+  pieces() { const s = this.relief.ranges[0]; return { geometry: this.levels[0].geometry, ranges: s.slice(1).map((e, i) => [s[i], e - s[i]] as const) }; }
+
+  /**
+   * Ne garde que les morceaux que la caméra voit, chacun au détail qu'elle peut distinguer : quatre appels au plus.
+   * Derrière la caméra, tout ce qui reste visible est tout près : il prend le détail le plus fin.
+   * @param close part des distances de détail à garder
+   */
+  aim(cam: PerspectiveCamera, skier: number, close: number) {
+    const { boxes, frustum } = this, { chunks } = this.relief, n = boxes.length, s = -cam.position.z;
+    frustum.setFromProjectionMatrix(this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    let a = 0, b = n;
+    while (a < n && !frustum.intersectsBox(boxes[a])) a++;
+    while (b > a && !frustum.intersectsBox(boxes[b - 1])) b--;
+    // vers l'amont, les morceaux les plus lointains viennent en premier : le détail décroît dans l'autre sens
+    const up = cam.matrixWorld.elements[10] < 0, far = (c: number) => (up ? s - chunks[c].to : chunks[c].from - s);
+    let from = a, to = b;
+    for (let l = 0; l < MIRRORED; l++) {
+      const reach = l + 1 < MIRRORED ? DETAIL[l + 1].from * close : Infinity;
+      if (up) { let c = to; while (c > a && far(c - 1) < reach) c--; this.show(l, c, to); to = c; }
+      else { let c = from; while (c < b && far(c) < reach) c++; this.show(l, from, c); from = c; }
+    }
+    // reflets : 200 m autour du skieur
+    let i = 0, j = n;
+    while (i < n - 1 && chunks[i].to < skier - 90) i++;
+    while (j > i + 1 && chunks[j - 1].from > skier + 200) j--;
+    this.show(MIRRORED, i, j);
   }
 }

@@ -85,7 +85,7 @@ export class Pond {
   private readonly sim: ShaderMaterial;
   private readonly stage = new Scene();
   private readonly eye = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private readonly last = new Vector2(1e9, 0);
+  private readonly last = new Vector2(1e9, 0); private readonly from = new Vector2();
   private t = 0;
   private fresh = true;
 
@@ -126,7 +126,7 @@ export class Pond {
     this.owed = Math.min(6 * STEP, this.owed + dt);
     const n = Math.floor(this.owed / STEP + 1e-6), x = skier.x - this.course.centerX(this.pool.s), y = -skier.z - this.pool.s, wet = inPond(this.course, skier);
     if (!wet) this.last.set(1e9, 0);
-    const from = this.last.x > 1e8 ? new Vector2(x, y) : this.last.clone();
+    const from = this.last.x > 1e8 ? this.from.set(x, y) : this.from.copy(this.last);
     for (let i = 0; i < n; i++) {
       this.owed -= STEP; this.t += STEP;
       const a = i / n, b = (i + 1) / n;

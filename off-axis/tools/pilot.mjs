@@ -1,4 +1,6 @@
 /** Lance le vrai jeu dans Chromium et le pilote avec de vraies touches de clavier. */
+import fs from 'node:fs';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import { preview } from 'vite';
 import { KICKERS } from '../src/course/big-air.ts';
@@ -6,10 +8,16 @@ import { centerX as parkX, EASY, HARD } from '../src/course/snowpark.ts';
 export const LIPS = KICKERS.map((k) => k.lip);
 const { chromium } = createRequire('/')('playwright');
 
-export async function serve() {
-  const s = await preview({ root: new URL('..', import.meta.url).pathname, preview: { port: 0, host: '127.0.0.1' }, logLevel: 'silent' });
+/** @param outDir dossier construit par Vite ; par défaut, celui de `npm run build` */
+export async function serve(outDir = 'dist') {
+  const s = await preview({ root: new URL('..', import.meta.url).pathname, build: { outDir }, preview: { port: 0, host: '127.0.0.1' }, logLevel: 'silent' });
   return { url: `http://127.0.0.1:${s.httpServer.address().port}/`, close: () => new Promise((r) => s.httpServer.close(r)) };
 }
+
+/** Sert un seul fichier HTML : le jeu exporté, ou une ancienne version à comparer. */
+export const serveFile = (file) => new Promise((ok) => {
+  const body = fs.readFileSync(file), s = http.createServer((_, r) => { r.setHeader('content-type', 'text/html'); r.end(body); }).listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${s.address().port}/`, close: () => new Promise((r) => s.close(r)) }));
+});
 
 export async function open(url, { width = 1280, height = 720, query = 'manual', scale = 1, mobile = false } = {}) {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
