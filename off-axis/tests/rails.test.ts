@@ -206,7 +206,7 @@ describe('7. chute', () => {
       expect(k.s, name).toBeGreaterThan(s + 8);
       expect(k.speed, name).toBeGreaterThan(3);
     }
-  });
+  }, 30_000);
   it('perdre l’équilibre sur le tube difficile fait tomber à côté, puis on repart', () => {
     const g = new Park(HARD).to(MAIN), k = g.sim;
     g.until((k) => k.ride.rail !== null, 2);

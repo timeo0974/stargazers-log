@@ -169,7 +169,6 @@ export class SkierSim {
   readonly rag = new Ragdoll();
   /** rotation armée sur la neige, -1 … 1 : vrille (droite positive), bascule (avant positif) */
   readonly arm = { spin: 0, flip: 0 };
-  private armBack = false;
   /** grab : 0 … 1, lequel, de quelle main */
   grab = 0; grabKind = -1; grabHand = 1;
   private grabbed: Array<{ name: GrabName; time: number }> = [];
@@ -281,7 +280,7 @@ export class SkierSim {
     this.balance.reset(); this.poser.reset();
     this.poser.flex = c.powder > 1 ? 1 : 0;
     this.arm.spin = this.arm.flip = this.grab = this.stored = this.light = this.lightFor = this.since = this.due = this.slowDue = this.tip = this.tipRate = this.drift = this.caught = this.rise = this.cuts = this.rebounds = 0;
-    this.grabKind = -1; this.landed = 9; this.weight = 1; this.hurry = false; this.armBack = false; this.tumbles.length = 0; this.grabbed = [];
+    this.grabKind = -1; this.landed = 9; this.weight = 1; this.hurry = false; this.figS = this.figW = this.heldW = false; this.tumbles.length = 0; this.grabbed = [];
     for (const k of this.skis) { k.edge = k.slip = k.used = 0; k.press = 0.5; }
     for (let i = 0; i < 40; i++) this.record(0);
   }
@@ -334,9 +333,12 @@ export class SkierSim {
 
     // Après la ligne, le skieur s'arrête tout seul en dérapage.
     const auto = this.finished && this.s > finish + 14;
-    const brake = auto ? 1 : c.brake;
+    this.claim(c, auto);
+    // S pressé juste avant Espace : devant un kicker, on laisse à l'autre doigt le temps d'arriver avant de déraper
+    const early = c.air.back && this.backFor <= ARM.chord && this.grounded && this.timeToLip(ARM.far) < ARM.keep;
+    const brake = auto ? 1 : this.figS || early ? 0 : c.brake;
     const steer = auto ? clamp((this.course.centerX(this.s) - this.pos.x) * 0.05, -0.6, 0.6) : c.steer;
-    const wantTuck = auto || brake > 0.1 ? 0 : c.tuck;
+    const wantTuck = auto || brake > 0.1 || this.figW ? 0 : c.tuck;
     this.tuck = damp(this.tuck, wantTuck, wantTuck > this.tuck ? 0.22 : 0.14, DT);
 
     this.was.copy(this.pos);
@@ -346,7 +348,7 @@ export class SkierSim {
     else if (this.ride.rail) this.slideRail(c);
     else if (this.grounded) {
       const armed = this.press(c, auto);
-      if (this.grounded) this.ground(armed ? steer * ARM.steer : steer, armed && this.armBack ? 0 : brake, c.air);
+      if (this.grounded) this.ground(armed ? steer * ARM.steer : steer, brake, c.air);
     } else this.air(c.air);
 
     if (this.fall < 0) {
@@ -361,11 +363,38 @@ export class SkierSim {
   /** Se relever tout de suite, sans attendre la fin de la glissade. */
   getUp() { if (this.fall >= 0) this.hurry = true; }
 
-  /** Temps avant le lip du kicker que l'on est en train de monter, ou Infinity. */
-  timeToLip() {
+  /**
+   * Espace tenu, S et W ne font plus qu'armer la rotation : ni frein, ni schuss. Une touche prise ainsi le reste jusqu'à ce qu'on la lâche,
+   * même si Espace est lâché avant le bord. Sans kicker devant, elle reprend son rôle dès qu'Espace est lâché.
+   * Seule exception, W gardé depuis le schuss : il reste un schuss et n'arme rien.
+   */
+  private claim(c: Controls, auto: boolean) {
+    const { air } = c, up = air.front || air.up;
+    if (this.fall >= 0 || auto) { this.figS = this.figW = false; return; }
+    if (this.grounded) {
+      if (c.jump) {
+        if (this.charge === 0) this.heldW = this.upFor > ARM.fresh;
+        if (!up) this.heldW = false;
+        this.figS ||= air.back; this.figW ||= air.front && !this.heldW;
+      } else {
+        const lip = this.timeToLip(ARM.far);
+        // POP vient d'être lâché devant le bord : une touche pressée maintenant est aussi pour la figure
+        if (this.pop.timing >= 0 && this.pop.timing <= ARM.keep && lip < ARM.keep) { this.figS ||= air.back && this.backFor <= this.pop.timing + 0.1; this.figW ||= air.front && !this.heldW && this.upFor <= this.pop.timing + 0.1; }
+        // passé à côté du kicker : ce pop ne servira plus
+        else if (lip > ARM.keep) { this.figS = this.figW = false; if (this.pop.timing >= 0) this.pop = noPop(); }
+      }
+    }
+    if (!air.back) this.figS = false;
+    if (!up) this.figW = false;
+  }
+  /** S, W : tenue pour la figure, pas pour freiner ni pour le schuss */
+  figS = false; figW = false;
+
+  /** Temps avant le lip du kicker que l'on est en train de monter, ou Infinity. @param far mètres regardés avant le pied du kicker */
+  timeToLip(far = 15) {
     const s = this.s, u = this.pos.x - this.course.centerX(s), v = -this.vel.z;
     if (v < 1.5) return Infinity;
-    const k = this.course.kickers.find((q) => s > q.lip - q.run - 15 && s < q.lip && Math.abs(u - q.u) < q.half + 3);
+    const k = this.course.kickers.find((q) => s > q.lip - q.run - far && s < q.lip && Math.abs(u - q.u) < q.half + 3);
     return k ? (k.lip - s) / v : Infinity;
   }
 
@@ -377,32 +406,32 @@ export class SkierSim {
   private press(c: Controls, auto: boolean) {
     const { arm } = this;
     if (c.jump && !auto) {
-      const first = this.charge === 0;
       this.charge = Math.min(1, this.charge + DT / POP.charge);
       if (this.pop.kind !== 'aucun') this.pop = noPop();
-      // une touche gardée depuis le schuss ou le freinage ne compte pas : il faut la presser pendant la compression
-      if (first) { this.armBack = false; this.heldW = this.upFor > ARM.fresh; this.heldS = this.backFor > ARM.fresh; }
-      if (!c.air.front && !c.air.up) this.heldW = false;
-      if (!c.air.back) this.heldS = false;
-      const w = c.air.front && !this.heldW, b = c.air.back && !this.heldS, flip = w && b ? c.air.last || -1 : w ? 1 : b ? -1 : 0;
-      // en Assisté, rien ne s'arme par accident loin d'un kicker
-      const ok = !this.aid.launch || this.timeToLip() < 1.6, spin = ok ? c.air.spin : 0;
-      this.armBack = ok && flip < 0;
+      const w = this.figW && c.air.front, b = this.figS, flip = w && b ? c.air.last || -1 : w ? 1 : b ? -1 : 0;
+      // en Assisté, A et D seuls tournent encore les skis loin d'un kicker : la vrille ne s'y arme pas par accident
+      const ok = !this.aid.launch || flip !== 0 || this.timeToLip() < 1.6, spin = ok ? c.air.spin : 0;
       const wind = (now: number, to: number) => (to && now * to >= 0 ? clamp(now + (to * DT) / ARM.time, -1, 1) : damp(now, 0, ARM.lose, DT));
-      arm.spin = wind(arm.spin, spin); arm.flip = wind(arm.flip, ok ? flip : 0);
-      return spin !== 0 || (ok && flip !== 0) || Math.abs(arm.spin) > 0.15;
+      arm.spin = wind(arm.spin, spin); arm.flip = wind(arm.flip, flip);
+      return spin !== 0 || flip !== 0 || Math.abs(arm.spin) > 0.15;
     }
     if (this.charge <= 0) {
-      // l'élan armé tient jusqu'au lip, puis se perd si on ne saute pas
-      if (this.pop.timing < 0 || this.pop.timing > POP.reach) { arm.spin = damp(arm.spin, 0, ARM.lose, DT); arm.flip = damp(arm.flip, 0, ARM.lose, DT); }
+      // l'élan armé tient jusqu'au lip si le pop était proche, ou tant que sa touche reste tenue devant un kicker. Sinon il se perd
+      if (this.pop.timing < 0 || this.pop.timing > POP.reach) {
+        const near = this.pop.timing >= 0 && this.timeToLip(ARM.far) < ARM.keep;
+        if (!near || c.air.spin * arm.spin <= 0) arm.spin = damp(arm.spin, 0, ARM.lose, DT);
+        if (!near || (arm.flip < 0 ? !this.figS : !this.figW)) arm.flip = damp(arm.flip, 0, ARM.lose, DT);
+      }
       // Assisté : POP vient d'être lâché devant le bord, une direction annonce déjà la figure. Ni virage ni freinage
       if (this.aid.launch && this.pop.timing >= 0 && this.pop.timing <= POP.reach && (c.air.spin || c.air.back)) return true;
       return Math.abs(arm.spin) > 0.15;
     }
-    const charge = this.charge, timing = this.timeToLip();
+    // déjà armé, avec un kicker devant : lâcher trop tôt donne un pop faible, pas un petit saut qui ferait tout perdre
+    const charge = this.charge, wound = Math.max(Math.abs(arm.spin), Math.abs(arm.flip)) > 0.15 || this.figS || this.figW;
+    let timing = this.timeToLip(); if (wound && timing === Infinity) timing = this.timeToLip(ARM.far);
     this.charge = 0;
     this.crouchVel -= 5.5 * charge;
-    if (timing < POP.reach) {
+    if (timing < (wound ? ARM.keep : POP.reach)) {
       const time = timing <= POP.window ? 1 : lerp(1, POP.early, smooth(POP.window, POP.window + 0.38, timing));
       this.pop = { kind: timing > POP.window ? 'trop tôt' : charge > 0.95 ? 'parfait' : 'partiel', strength: time * charge, charge, timing };
     } else if (!auto) {
@@ -412,7 +441,7 @@ export class SkierSim {
     }
     return false;
   }
-  private heldW = false; private heldS = false;
+  private heldW = false;
 
   private ground(steer: number, brake: number, keys: AirKeys) {
     // à la dernière foulée devant un rail, A et D préparent la rotation au lieu de carver
@@ -635,7 +664,7 @@ export class SkierSim {
     // avec un pop ou un élan armé, quitter la face un peu avant le bord compte aussi : rien de ce qui est armé ne se perd
     const { arm, aid } = this, ready = !hop && (this.charge > 0 || this.pop.strength > 0 || arm.spin !== 0 || arm.flip !== 0), early = ready ? Math.max(1, -this.vel.z * POP.keep) : 1;
     this.takeoffKicker = this.course.kickers.findIndex((k) => s >= k.lip - early && s < k.lip + 2 && Math.abs(this.pos.x - this.course.centerX(s) - k.u) < k.half + 3);
-    this.kept = ready && this.takeoffKicker >= 0 ? { spin: arm.spin, flip: arm.flip, back: this.armBack, charge: this.charge, pop: this.pop, lip: this.course.kickers[this.takeoffKicker].lip } : null;
+    this.kept = ready && this.takeoffKicker >= 0 ? { spin: arm.spin, flip: arm.flip, charge: this.charge, pop: this.pop, lip: this.course.kickers[this.takeoffKicker].lip } : null;
     if (this.takeoffKicker >= 0) {
       // encore comprimé au lip : la détente part toute seule, mais faiblement
       if (this.charge > 0) this.pop = { kind: 'trop tard', strength: POP.late * this.charge, charge: this.charge, timing: 0 };
@@ -647,11 +676,11 @@ export class SkierSim {
     this.fromSwitch = this.switch;
     this.predict();
     const big = this.takeoffKicker >= 0 || this.ttl > AIR.bigAir;
-    this.rot.start(this.q, this.vel, keys, 1 + POP.spin * (this.takeoffKicker >= 0 ? this.pop.strength : 0), big || hop, big, this.upFor > 0 && this.upFor <= AIR.fresh, aid.launch && this.takeoffKicker >= 0 && this.backFor <= AIR.freshBack);
+    this.rot.start(this.q, this.vel, keys, 1 + POP.spin * (this.takeoffKicker >= 0 ? this.pop.strength : 0), big || hop, big, this.upFor > 0 && this.upFor <= AIR.fresh, aid.launch && this.takeoffKicker >= 0 && (this.figS || this.backFor <= AIR.freshBack), aid.launch && this.takeoffKicker >= 0 && this.figW);
     // l'élan armé part avec le pop. Devant un rail, il ne sert qu'à mettre les skis en travers
     if (aid.launch && this.takeoffKicker >= 0 && !this.aim) this.rot.quick = clamp(AIR.full / Math.max(this.ttl, 0.1), 1, AIR.quick);
     if (!this.aim && (this.takeoffKicker >= 0 || (hop && !aid.launch))) this.rot.release(arm.spin, arm.flip, this.takeoffKicker >= 0 ? lerp(ARM.weak, 1, this.pop.strength) : 0.75 * this.pop.strength, aid);
-    arm.spin = arm.flip = 0; this.armBack = false;
+    arm.spin = arm.flip = 0;
     // le déséquilibre du dernier pas part avec lui
     if (aid.follow < 1 && !this.rot.spinL && !this.rot.flipL) this.rot.trim = clamp(-this.balance.fore * 0.8, -ARM.trim, ARM.trim);
     this.balance.reset(); this.stored = this.light = this.lightFor = this.drift = 0;
@@ -753,14 +782,14 @@ export class SkierSim {
     pos.y = snow; vel.addScaledVector(n, into);
     if (!before) return true;
     this.grounded = true; this.normal.copy(n); this.airTime = this.ttl = 0; this.load = this.weight = 1; this.grab = 0; this.grabKind = -1; this.aim = null;
-    Object.assign(this.arm, { spin: kept.spin, flip: kept.flip }); this.armBack = kept.back; this.charge = kept.charge; this.pop = kept.pop; this.kept = null;
+    Object.assign(this.arm, { spin: kept.spin, flip: kept.flip }); this.charge = kept.charge; this.pop = kept.pop; this.kept = null;
     this.yaw = Math.atan2(vel.x, -vel.z);
     this.stand(_q); this.settle.copy(this.q).multiply(_q.invert());
     this.tip = Math.asin(clamp((n.x * vel.x + n.z * vel.z) / Math.max(vel.length(), 0.5), -1, 1)); this.tipRate = this.due = this.slowDue = this.leanVel = 0;
     return true;
   }
   /** ce qui était armé au dernier envol : un micro-contact ne le fait pas perdre */
-  private kept: { spin: number; flip: number; back: boolean; charge: number; pop: PopInfo; lip: number } | null = null;
+  private kept: { spin: number; flip: number; charge: number; pop: PopInfo; lip: number } | null = null;
   /** La tête, une épaule ou une hanche arrive-t-elle sur la neige avant les skis ? */
   private hitsFirst() {
     const { body: { j, p }, vel, course: { height } } = this, low = (a: Float64Array, i: number, r: number) => a[i + 1] + vel.y * DT - r < height(a[i] + vel.x * DT, a[i + 2] + vel.z * DT);
@@ -979,6 +1008,8 @@ export class SkierSim {
         outcome: outcomeOf(risk), risk, grabs: this.grabbed,
       };
       this.landings++;
+      // retombé d'un kicker : S encore tenu redevient un frein
+      if (this.takeoffKicker >= 0) this.figS = this.figW = false;
     } else if (risk < 1) balance.reset();
     this.pop = noPop();
     this.left = this.aim = null;

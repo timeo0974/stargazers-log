@@ -244,6 +244,10 @@ export const ARM = {
   time: 0.55, lose: 0.14,
   /** W ou S pressé jusqu'à tant de secondes avant Espace compte encore : au-delà, c'était pour le schuss ou le freinage */
   fresh: 0.35,
+  /** Espace lâché trop tôt : l'élan tient encore si sa touche reste tenue et que le lip est à moins de tant de secondes, vu de tant de mètres avant le kicker */
+  keep: 2.5, far: 60,
+  /** écart toléré entre S et Espace pressés « ensemble » devant un kicker, avant que S ne freine (s) */
+  chord: 0.2,
   /** part libérée sans pop, puis avec un pop parfait */
   weak: 0.6,
   /** virage encore possible pendant l'armement */

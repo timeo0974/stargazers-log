@@ -10,8 +10,9 @@ export type Act = '' | 'pop' | 'pop-direction' | 'direction' | 'lache-pop' | 'po
 const EARLY = 2.3, POP_AT = 0.27;
 /** « Lâche ! » reste affiché au moins ce temps (s) */
 const STAY = 0.5;
-/** « Lâche ! » en l'air : temps de réaction laissé (s), et réception annoncée comme bonne si les skis, puis le corps après un flip ou un spin, sont à moins de tant de la perfection (rad) */
-export const CUE = { react: 0.16, off: rad(14), flip: rad(24), spin: rad(40) };
+/** « Lâche ! » en l'air : temps de réaction laissé (s), et réception annoncée comme bonne si les skis, puis le corps après un flip, un cork (toujours un peu penché) ou un spin, sont à moins de tant de la perfection (rad) */
+export const CUE = { react: 0.16, off: rad(14), flip: rad(24), cork: rad(38), spin: rad(40) };
+const TWISTED = new Set<string>(['cork', 'bio']);
 /** temps en l'air minimal pour commencer un flip, un tour, puis un demi-tour (s) */
 const FLIP = 1.45, FULL = 1.3, HALF = 0.55;
 
@@ -35,7 +36,7 @@ export class Coach {
       this.told = this.turned = this.early = false; return (this.act = '');
     }
     // un schuss gardé depuis la neige n'est pas une direction : il ne compte qu'une fois relâché puis repris
-    const a = c.air; if (k.grounded) this.tuck = a.front || a.up; else if (!a.front && !a.up) this.tuck = false;
+    const a = c.air; if (k.grounded) this.tuck = (a.front || a.up) && !k.figW; else if (!a.front && !a.up) this.tuck = false;
     const dir = a.spin !== 0 || a.back || a.side !== 0 || (a.front && !this.tuck);
     if (k.grounded) return (this.act = this.ground(k, c.jump, dir));
     if (k.ride.rail || k.aim || k.takeoffKicker < 0 || !real(k, k.takeoffKicker)) return (this.act = '');
@@ -65,7 +66,7 @@ export class Coach {
   }
 
   private clean(k: SkierSim, a: AirKeys) {
-    const o = k.foresee(a, CUE.react); if (o.off > CUE.off || o.tilt > (o.flip ? CUE.flip : CUE.spin)) return false;
+    const o = k.foresee(a, CUE.react); if (o.off > CUE.off || o.tilt > (!o.flip ? CUE.spin : TWISTED.has(k.rot.axis) ? CUE.cork : CUE.flip)) return false;
     if (o.flip) return o.phi > rad(300);
     const half = Math.round(o.total / Math.PI);
     // un demi-tour ne suffit que s'il n'y a pas le temps de finir le tour

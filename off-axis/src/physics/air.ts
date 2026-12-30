@@ -137,15 +137,16 @@ export class AirRotation {
    * @param tricks faux sur une simple bosse : tourner ne doit pas y lancer de vrille
    * @param fresh W vient d'être pressé, juste avant le lip : il compte avec A ou D
    * @param freshBack S vient d'être pressé : c'était pour le backflip, pas pour freiner
+   * @param flipFront W a été pressé avec Espace : c'était pour la bascule, pas pour le schuss
    * @param big vrai saut : une touche A ou D gardée depuis le sol finit par compter
    */
-  start(ground: Quaternion, vel: Vector3, keys: AirKeys, boost: number, tricks: boolean, big: boolean, fresh = false, freshBack = false) {
+  start(ground: Quaternion, vel: Vector3, keys: AirKeys, boost: number, tricks: boolean, big: boolean, fresh = false, freshBack = false, flipFront = false) {
     this.reset();
     this.boost = boost;
     this.tricks = tricks;
     this.big = big;
     this.aid = AID.max;
-    this.heldSpin = keys.spin; this.heldSide = keys.side; this.heldFront = keys.front || keys.up; this.freshFront = fresh; this.heldBack = keys.back && !freshBack;
+    this.heldSpin = keys.spin; this.heldSide = keys.side; this.heldFront = (keys.front || keys.up) && !flipFront; this.freshFront = fresh; this.heldBack = keys.back && !freshBack;
     this.head = Math.atan2(vel.x, -vel.z);
     this.pitch = Math.atan2(vel.y, Math.hypot(vel.x, vel.z));
     this.follow = 1;

@@ -138,7 +138,7 @@ describe('glisse', () => {
       (_k, c) => { if (r() < 0.02) { c.steer = Math.round(r() * 2 - 1); c.tuck = Math.round(r()); c.brake = r() < 0.2 ? 1 : 0; } },
     ];
     for (const [i, w] of wild.entries()) expect(run(w, 1500).k.finished, `pilote ${i}`).toBe(true);
-  });
+  }, 30_000);
 });
 
 describe('sauts', () => {

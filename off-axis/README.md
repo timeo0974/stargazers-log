@@ -6,7 +6,7 @@ Deux pistes, à choisir dans le menu :
 - **Big Air** : 1,1 km au lever du soleil, trois énormes kickers.
 - **Snowpark** : 700 m en plein jour, rails, tube, box et petits kickers, sur deux lignes côte à côte (facile à droite, difficile à gauche).
 
-**État : figures simplifiées et guide à l'écran, en attente d'avis.** L'étape 2 de la refonte (optimisation) n'est pas commencée. Pas encore de score.
+**État : point 1 (backflip et filet) en attente d'avis.** L'étape 2 de la refonte (optimisation) n'est pas commencée. Pas encore de score.
 
 ## Jouer
 
@@ -87,9 +87,16 @@ Rayon de coupe d'environ 17 m. Slalom de 0,5 à 1 s par virage : 15 à 42 % plus
 
 - Une rotation armée part pour tout pop relâché de 0 à 0,35 s avant le bord, sur les deux pistes, aux trois niveaux, à 30, 60 et 144 images par seconde. Un micro-contact ne l'annule pas.
 
+### Espace, S et W
+
+- Espace tenu, S et W ne font qu'armer la rotation : ni frein, ni schuss, aux trois niveaux. La touche garde ce rôle jusqu'à ce qu'on la lâche, même si Espace est lâché trop tôt.
+- S pressé jusqu'à 0,2 s avant Espace compte aussi pour la figure. Sans Espace, S freine comme avant.
+- Exception voulue : W gardé depuis le schuss reste un schuss et n'arme rien.
+- En Assisté, 2 380 sauts simulés (Espace et la touche plus ou moins tôt, 0,2 s de réaction au guide), figure faite et réception debout : backflip 594 sur 595 (avant : 310), frontflip 592 sur 595 (avant : 123), cork 1101 sur 1190 (avant : 458).
+
 ### Guide
 
-- « Lâche ! » n'est pas une minuterie : la fin du saut est rejouée avec les touches lâchées, et le guide ne le dit que si la réception est bonne. Écart avec la vraie réception : moins de 6°.
+- Il suit aussi le frontflip et les corks penchés. « Lâche ! » n'est pas une minuterie : la fin du saut est rejouée avec les touches lâchées, et le guide ne le dit que si la réception est bonne. Écart avec la vraie réception : moins de 6°.
 - Un joueur simulé qui ne fait que lire le guide, avec 0,15 à 0,45 s de réaction, réussit au moins 9 figures sur 10 sur les deux pistes (spin et backflip).
 - Pousser une direction en l'air tourne toujours, avec ou sans pop, sur tous les kickers.
 
@@ -162,6 +169,7 @@ node tools/closeup.mjs dossier                # gros plans du skieur
 node tools/figures.mjs dossier paysage        # spin 720, cork 720, bio 720 et backflip en huit images (ou portrait)
 node tools/receptions.mjs dossier             # chute et réception en switch
 node tools/live.mjs                           # temps réel : clavier, pause, doigt (ou « clavier », « doigt »)
+node tools/gestes-live.mjs doigt               # Espace + S, W, D+S avant le bord, et filet (« clavier », « doigt », « filet »)
 node tools/parc-live.mjs                      # Snowpark au doigt, puis changement de piste (ou « doigt », « pistes »)
 node tools/menu-live.mjs                      # menus, checkpoints, carte, entraînement (ou « clavier », « souris », « doigt », « lecons »)
 node tools/ecoute.mjs [dossier] [musique|effets|descente]   # niveaux du son, et fichiers .wav à écouter
