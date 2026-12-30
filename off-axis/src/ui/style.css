@@ -41,7 +41,7 @@ kbd { font: inherit; border: 1.5px solid rgb(255 255 255 / .75); border-radius: 
 #jauge u { display: block; height: 100%; background: #fff; transform-origin: left; transform: scaleX(0); }
 #jauge .elan u { background: var(--aube); }
 #jauge .elan b { grid-column: 1 / -1; order: -1; text-align: center; font: 400 26px/1.1 var(--pinceau); }
-@media (max-width: 480px) { #jauge { left: 18px; translate: none; width: 45vw; } #jauge div { grid-template-columns: 1fr; gap: 1px; } #jauge .elan b { font-size: 21px; text-align: left; } #figure { left: 78px; right: 14px; top: calc(var(--haut) + 112px); } #figure em { min-width: 0; } #note { left: 84px; right: 24px; bottom: 34%; } }
+@media (max-width: 480px) { #jauge { left: 18px; translate: none; width: 40vw; padding: 7px 10px 8px; } #jauge div { grid-template-columns: 1fr; gap: 1px; } #jauge .elan b { font-size: 21px; text-align: left; } #figure { left: 78px; right: 14px; top: calc(var(--haut) + 112px); } #figure em { min-width: 0; } #note { left: 84px; right: 24px; bottom: 34%; } }
 
 /* --- entraînement --- */
 #cours { position: absolute; left: 50%; translate: -50% 0; top: var(--haut); width: min(560px, calc(100vw - 150px)); display: grid; gap: 5px; text-align: center; }

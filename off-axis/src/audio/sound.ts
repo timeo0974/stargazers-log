@@ -1,6 +1,6 @@
 import type { SkierSim } from '../physics/skier.ts';
 import { Effects, type Shot } from './effects.ts';
-import { Music, type Theme } from './music.ts';
+import { Music, prepare, type Theme } from './music.ts';
 import { gain, type Ctx } from './synth.ts';
 
 /** Table de mixage : musique d'un côté, effets de l'autre, et un limiteur avant la sortie pour ne jamais saturer. */
@@ -29,7 +29,7 @@ export class Sound {
     if (!this.ctx) {
       try { this.ctx = new AudioContext({ latencyHint: 'interactive' }); } catch { return; }
       this.mix = new Mixer(this.ctx); this.apply();
-      if (this.theme) this.mix.music.play(this.theme);
+      if (this.theme) void this.mix.music.play(this.theme).catch(() => {});
       setInterval(() => { if (this.on) this.mix!.music.fill(this.ctx!.currentTime + 1.2); }, 200);
     }
     if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
@@ -43,7 +43,9 @@ export class Sound {
     // l'oreille entend en puissance : à mi-course, on doit entendre la moitié
     this.mix.tunes.gain.setTargetAtTime(this.tunes ** 1.7, t, 0.03); this.mix.noises.gain.setTargetAtTime(this.noises ** 1.7 * 1.1, t, 0.03);
   }
-  play(theme: Theme) { this.theme = theme; this.mix?.music.play(theme); }
+  play(theme: Theme) { this.theme = theme; void (this.mix ? this.mix.music.play(theme) : prepare(theme)).catch(() => {}); }
+  /** calcule d'avance un morceau, pour qu'il parte sans délai */
+  ready(theme: Theme) { void prepare(theme).catch(() => {}); }
   shot(s: Shot, v = 1) { if (this.on) this.mix!.effects.play(s, v); }
   sync(k: SkierSim) { this.mix?.effects.sync(k); }
   update(k: SkierSim) { if (!this.on) return; this.mix!.effects.update(k); this.mix!.music.float(!k.grounded && k.fall < 0 && k.airTime > 0.25 && !k.ride.rail); }

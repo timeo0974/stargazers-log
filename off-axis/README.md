@@ -6,7 +6,7 @@ Deux pistes, à choisir dans le menu :
 - **Big Air** : 1,1 km au lever du soleil, trois énormes kickers.
 - **Snowpark** : 700 m en plein jour, rails, tube, box et petits kickers, sur deux lignes côte à côte (facile à droite, difficile à gauche).
 
-**État : refonte en 4 étapes. Étape 1 (physique et mécanique) en attente d'avis.** Pas encore de noms de figures, de score ni de son.
+**État : figures, checkpoints, cartes, menu, musique et effets en attente d'avis.** L'étape 2 de la refonte (optimisation) n'est pas commencée. Pas encore de score.
 
 ## Jouer
 
@@ -27,10 +27,13 @@ Deux pistes, à choisir dans le menu :
 | Garder l'équilibre | A / D, un coup bref | pouce, un coup bref |
 | Tourner les skis, passer en switch | A / D tenu | pouce tenu sur le côté |
 | Sortir en sautant | Espace, puis relâcher | bouton POP, pareil |
-| Recommencer, ou se relever tout de suite pendant une chute | R | toucher l'écran à l'arrivée, ou menu pause |
-| Pause | Échap | bouton en haut à droite |
+| Se relever tout de suite pendant une chute | Espace | POP |
+| Repartir du dernier checkpoint | C, ou bouton drapeau | bouton drapeau |
+| Recommencer depuis le haut | R | menu pause, ou toucher l'écran à l'arrivée |
+| Pause, avec la carte | Échap, ou bouton | bouton en haut à droite |
+| Menus | flèches ou WASD, Entrée, Échap ; ou la souris | le doigt |
 
-Aides, dans le menu (ou `?aide=assiste`, `normal`, `realiste`). Elles corrigent plus ou moins, les lois physiques restent les mêmes :
+Aides, dans Options (ou `?aide=assiste`, `normal`, `realiste`). Elles corrigent plus ou moins, les lois physiques restent les mêmes :
 
 - **Assisté** : une touche pressée en l'air peut encore lancer une rotation.
 - **Normal**, par défaut : la rotation s'arme sur la neige. Touches lâchées, le skieur s'ouvre ou se regroupe un peu pour finir son tour.
@@ -71,7 +74,26 @@ Rayon de coupe d'environ 17 m. Slalom de 0,5 à 1 s par virage : 15 à 42 % plus
 - Armé à fond puis lâché à l'envol, en Normal : spin 900, backflip, frontflip, cork 720 et bio 900 retombent sur les trois kickers.
 - En Assisté : vrille de 288°/s, bascule de 240°/s, comme avant.
 - Réception jugée en continu : propre, rattrapée, déséquilibrée ou chutée, selon l'angle, la force et l'équilibre. À 180°, c'est un switch, aussi valable.
-- Chute : ragdoll de 23 points, qui part de la pose, de la vitesse et de la rotation du choc. On repart à moins de 20 km/h, ou tout de suite avec R.
+- Chute : ragdoll de 23 points, qui part de la pose, de la vitesse et de la rotation du choc. On repart à moins de 20 km/h, ou tout de suite avec Espace.
+
+- Une rotation armée part pour tout pop relâché de 0 à 0,35 s avant le bord, sur les deux pistes, aux trois niveaux, à 30, 60 et 144 images par seconde. Un micro-contact ne l'annule pas.
+
+### Filet
+
+- Jusqu'à 15 km/h : simple choc, à tous les angles. De face, chute dès 17 km/h environ ; à 45°, dès 20 ; à 20°, entre 25 et 40.
+- Le corps et les skis fixés ne dépassent jamais le filet de plus de 3 cm, de 10 à 120 km/h.
+
+### Entraînement, checkpoints et carte
+
+- Entraînement : 360, backflip, cork et grab sur le kicker final du Snowpark. Suivre les touches affichées, même avec 0,08 s de retard, réussit chaque figure en Assisté et en Normal.
+- Checkpoints : 3 sur Big Air, 7 sur Snowpark, avant chaque saut et chaque zone de rails. La vitesse de reprise suffit pour chaque module, sur les deux lignes, aux trois niveaux.
+- Une descente avec checkpoint ne compte pas pour le record de temps. Records, réglages et checkpoints débloqués restent sur l'appareil.
+
+### Son
+
+- Tout est calculé par le code avec Web Audio : aucun fichier. Trois morceaux originaux : menu, Big Air, Snowpark.
+- Chaque note est calculée une fois, puis rejouée : environ 5 % d'un cœur de cette machine, contre 22 % pour Big Air en la recalculant à chaque fois.
+- Niveaux mesurés hors ligne, jamais écoutés : crêtes entre -3 et -5 dB, aucune saturation.
 
 ### Snowpark
 
@@ -97,12 +119,15 @@ Rails : accroche seulement par le dessus et à 35 cm de l'axe au plus ; décalé
 - `src/physics/pose.ts` et `body.ts` : la pose du corps, calculée par la physique ; le rendu ne fait que la dessiner. `grabs.ts` : les quatre grabs.
 - `src/physics/ragdoll.ts` : la chute, en points et contraintes, avec limites d'articulations et fixations qui lâchent.
 - `src/physics/constants.ts` : tous les réglages de sensation.
+- `src/game/` : noms des figures, checkpoints, entraînement, records.
+- `src/audio/` : `music.ts` les morceaux, `effects.ts` les effets lus dans la physique, `sound.ts` les volumes et le démarrage au premier appui.
+- `src/ui/` : `menu.ts` la navigation, `hud.ts` la jauge, le nom des figures et la partition d'entraînement, `map.ts` les deux cartes.
 - `src/camera/chase.ts` : suit la trajectoire, jamais l'orientation du skieur.
 - `src/render/` : neige, forêt, brume, skieur, traces, poudreuse. Les ombres du décor sont calculées une seule fois au chargement ; seule l'ombre du skieur est dynamique.
 
 ## Performance
 
-- Cinq niveaux d'image : minimal, léger, équilibré, élevé, ultra. Le jeu choisit seul (départ : léger sur téléphone, élevé sur PC), vise 60 images par seconde et retient le niveau trouvé. Bouton « Graphismes » pour l'imposer.
+- Cinq niveaux d'image : minimal, léger, équilibré, élevé, ultra. Le jeu choisit seul (départ : léger sur téléphone, élevé sur PC), vise 60 images par seconde et retient le niveau trouvé. Réglage « Qualité » dans Options pour l'imposer.
 - Le relief a quatre niveaux de détail selon la distance ; l'écart reste sous un pixel, sans fente entre les morceaux.
 - Calculés une seule fois au chargement (`src/render/bake.ts`, `shade.ts`) : ombres du décor, nuages, roche des montagnes.
 - En pause, rien n'est redessiné. Au menu, une image sur deux après cinq secondes.
@@ -123,6 +148,9 @@ node tools/figures.mjs dossier paysage        # spin 720, cork 720, bio 720 et b
 node tools/receptions.mjs dossier             # chute et réception en switch
 node tools/live.mjs                           # temps réel : clavier, pause, doigt (ou « clavier », « doigt »)
 node tools/parc-live.mjs                      # Snowpark au doigt, puis changement de piste (ou « doigt », « pistes »)
+node tools/menu-live.mjs                      # menus, checkpoints, carte, entraînement (ou « clavier », « souris », « doigt », « lecons »)
+node tools/ecoute.mjs [dossier] [musique|effets|descente]   # niveaux du son, et fichiers .wav à écouter
+node tools/apercus.mjs                        # refait les images du choix de piste
 node tools/passage.mjs dossier facile2 KeyA 12 4x3        # un passage de rail en douze images
 node tools/run-parc.mjs dossier facile 40 640x480         # un run complet du Snowpark
 node tools/parc.ts                            # durée et vitesses des deux lignes, avec et sans W
@@ -134,7 +162,7 @@ Les outils de capture lisent `dist/` : lancer `npm run build` avant.
 ## Phases
 
 1. Terrain, glisse, caméra : validée
-2. Kickers, rotations, réceptions : validée. **Snowpark** livré. Refonte en cours : 1 physique (en attente d'avis), 2 optimisation, 3 environnement vivant, 4 son
+2. Kickers, rotations, réceptions : validée. **Snowpark** livré. Refonte : 1 physique livrée, puis figures, checkpoints, cartes, menu et son (en attente d'avis) ; restent 2 optimisation, 3 environnement vivant, 4 son placé dans l'espace et sensations
 3. Skieur complet, animations, grabs
 4. Figures, score, HUD
 5. Lumière, neige, décor, particules, son
@@ -146,6 +174,12 @@ Les outils de capture lisent `dist/` : lancer `npm run build` avant.
 - Les kickers donnent 0,9 à 1,9 s en l'air sans pop : un 180 ou un 360, pas de cork 720.
 - Neige moins granuleuse que la référence, sapins un peu réguliers, textures peintes par le code et non photographiées.
 - En rendu logiciel, une image coûte encore 1,6 fois celle de Big Air.
+
+### Restes connus du menu et du son
+
+- Musique et effets jamais écoutés par leur auteur : seuls les niveaux et le spectre sont vérifiés.
+- Pas de vibrations sur iPhone : le navigateur ne le permet pas.
+- Le petit kicker du Snowpark ne donne que 1,1 à 1,5 s en l'air : pas de backflip complet.
 
 ### Restes connus de la phase 2
 

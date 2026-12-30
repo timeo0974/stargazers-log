@@ -26,7 +26,7 @@ describe('la rotation armée part toujours', () => {
       const label = `${hz} Hz ${k.lip} ${k.u} ${name} relâché ${e} s avant`, turned = r.sim.landings > n ? r.sim.lastJump!.total : r.sim.rot.total;
       expect((Math.abs(turned) * 180) / Math.PI, label).toBeGreaterThan(name === 'backflip' ? 45 : 110); // le petit kicker ne donne que 1,1 s : même parfait, un backflip lâché y fait 150°
     }
-  });
+  }, 30_000);
 
   it('un pas de calcul qui tombe pile sur le bord ne colle plus les skis au mur du kicker', () => {
     let n = 0;

@@ -475,6 +475,7 @@ applyLevel();
   menu.start(manual ? 'accueil' : 'titre'); sound.play('menu');
   await load(chosen);
   menu.refocus();
+  if (!manual) sound.ready(chosen.id);
 }
 if (manual) loop.advance(0);
 else loop.run();

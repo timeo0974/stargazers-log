@@ -9,7 +9,7 @@ const son = (page) => page.evaluate(() => { const s = window.offaxis.sound; retu
 const calm = async (page, name, errors) => { check('console propre', errors.length === 0, errors.slice(0, 2).join(' | ').slice(0, 600)); };
 
 if (!only || only === 'clavier') {
-  const { browser, page, errors } = await open(srv.url, { width: 640, height: 360, query: 'qualite=0&ombres=512' }), key = async (...k) => { for (const c of k) { await page.keyboard.press(c); await wait(60); } }, scr = async () => (await state(page)).screen;
+  const { browser, page, errors } = await open(srv.url, { width: 900, height: 506, query: 'qualite=0&ombres=512' }), key = async (...k) => { for (const c of k) { await page.keyboard.press(c); await wait(60); } }, scr = async () => (await state(page)).screen;
   check('clavier : écran titre, silence', await scr() === 'titre' && !(await son(page)).on);
   await key('KeyH'); await wait(300);
   let s = await son(page); check('clavier : une touche ouvre le menu et lance sa musique', await scr() === 'accueil' && s.on && s.theme === 'menu', JSON.stringify(s));
